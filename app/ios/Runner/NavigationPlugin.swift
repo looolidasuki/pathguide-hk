@@ -42,6 +42,8 @@ final class NavigationPlugin: NSObject, FlutterPlugin, FlutterStreamHandler, CLL
   static func register(with registrar: FlutterPluginRegistrar) {
     let plugin = NavigationPlugin(messenger: registrar.messenger())
     registrar.addMethodCallDelegate(plugin, channel: plugin.channel)
+    registrar.register(OutdoorRecordingMapFactory(messenger: registrar.messenger()),
+                       withId: "hk.pathguide/outdoor-recording/map")
     registrar.register(NavigationMapFactory { [weak plugin] map in plugin?.map = map }, withId: "hk.pathguide/navigation/map")
   }
   deinit { NotificationCenter.default.removeObserver(self) }

@@ -75,7 +75,10 @@ class RouteLandmarkClient {
     }
   }
 
-  Future<LandmarkAnalysis> analyze(RouteKeyframe frame) async {
+  Future<LandmarkAnalysis> analyze(
+    RouteKeyframe frame, {
+    bool includeText = true,
+  }) async {
     final bytes = Uint8List.fromList(frame.bytes),
         hash = sha256.convert(frame.bytes).toString();
     final v = await _call('analyze', {
@@ -83,6 +86,7 @@ class RouteLandmarkClient {
       'width': frame.width,
       'height': frame.height,
       'inputSha': hash,
+      if (!includeText) 'includeText': false,
     });
     final feature = v['feature'];
     final text = v['text'];

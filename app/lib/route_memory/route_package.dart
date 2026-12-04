@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show StringCharacters;
 
+import '../mall/mall_map.dart';
 import '../outdoor_routes/outdoor_track.dart';
 import 'cross_floor_contract.dart';
 import 'route_media.dart';
@@ -136,7 +137,7 @@ class RouteSegment {
   final bool confirmed;
 }
 
-enum RouteContentSource { synthetic, captured, outdoor }
+enum RouteContentSource { synthetic, captured, outdoor, mall }
 
 /// Schema 1 remains synthetic; schema 2 explicitly references captured media.
 /// 'Complete' means structurally checked; never human/field approved.
@@ -149,6 +150,7 @@ class RouteDocument {
     required List<RouteSegment> edges,
     this.source = RouteContentSource.synthetic,
     this.outdoor,
+    this.mall,
     List<CapturedRouteView> views = const [],
     List<RouteMarkFailure> markFailures = const [],
     this.featureRevision = 'p0-synthetic-v1',
@@ -162,6 +164,7 @@ class RouteDocument {
   final String id, name, buildingId, featureRevision, preprocessRevision;
   final RouteContentSource source;
   final OutdoorTrack? outdoor;
+  final MallMap? mall;
   final List<CapturedRouteView> views;
   final List<RoutePoint> nodes;
   final List<RouteSegment> edges;
@@ -193,6 +196,38 @@ class RouteDocument {
             preprocessRevision == RoutePlatform.feature.preprocessRevision;
 
   void validate() {
+    if (source == RouteContentSource.mall) {
+      final map = mall;
+      if (map == null ||
+          id != map.id ||
+          name != map.name ||
+          buildingId != id ||
+          outdoor != null ||
+          nodes.isNotEmpty ||
+          edges.isNotEmpty ||
+          markFailures.isNotEmpty ||
+          views.length != map.viewOwners.length) {
+        throw const RouteStoreFailure(RouteProblem.invalid);
+      }
+      final seen = <String>{};
+      final localizationViews = {
+        for (final floor in map.floors.keys) ...map.localizationViews(floor),
+      };
+      final images = <String>{}, features = <String>{};
+      for (final view in views) {
+        view.validate(id);
+        if (map.viewOwners[view.viewId] != view.nodeId ||
+            !seen.add(view.viewId) ||
+            (localizationViews.contains(view.viewId) &&
+                (view.featureSha == null ||
+                    !images.add(view.imageSha) ||
+                    !features.add(view.featureSha!)))) {
+          throw const RouteStoreFailure(RouteProblem.invalid);
+        }
+      }
+      return;
+    }
+    if (mall != null) throw const RouteStoreFailure(RouteProblem.invalid);
     if (source == RouteContentSource.outdoor) {
       if (outdoor == null ||
           !validId(id) ||
@@ -323,6 +358,7 @@ class RouteDocument {
       markFailures.isNotEmpty || nodes.any((n) => n.markType != null);
 
   bool get complete {
+    if (mall != null) return true;
     if (outdoor != null) return outdoor!.draftReason == null;
     if (nodes.length < 2 ||
         edges.length != nodes.length - 1 ||
@@ -355,7 +391,19 @@ class RouteDocument {
     return true;
   }
 
-  Map<String, Object?> toMap() => outdoor != null
+  Map<String, Object?> toMap() => mall != null
+      ? {
+          'schemaVersion': 10,
+          'source': source.name,
+          'direction': 'recorded',
+          'id': id,
+          'name': name,
+          'mall': mall!.toMap(),
+          'featureRevision': featureRevision,
+          'preprocessRevision': preprocessRevision,
+          'views': [for (final view in views) view.toMap()],
+        }
+      : outdoor != null
       ? {
           'schemaVersion': 9,
           'source': source.name,
@@ -439,6 +487,24 @@ class RouteDocument {
 
   factory RouteDocument.fromMap(Map<String, dynamic> v) {
     final schema = v['schemaVersion'];
+    if (schema == 10 && v['source'] == 'mall' && v['direction'] == 'recorded') {
+      final id = v['id'] as String, name = v['name'] as String;
+      return RouteDocument(
+        id: id,
+        name: name,
+        buildingId: id,
+        nodes: const [],
+        edges: const [],
+        source: RouteContentSource.mall,
+        mall: MallMap.fromMap(id, name, v['mall'] as Map),
+        featureRevision: v['featureRevision'] as String,
+        preprocessRevision: v['preprocessRevision'] as String,
+        views: [
+          for (final view in v['views'] as List)
+            CapturedRouteView.fromMap(Map<String, dynamic>.from(view as Map)),
+        ],
+      );
+    }
     if (schema == 9 &&
         v['source'] == 'outdoor' &&
         v['direction'] == 'recorded') {

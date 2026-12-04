@@ -1,0 +1,64 @@
+{
+  "date": "2026-12-03",
+  "sourceBaseline": "346ff95",
+  "developmentHost": "macOS",
+  "flutter": "3.47.5",
+  "dart": "3.13.4",
+  "verification": {
+    "flutter analyze --no-pub": "passed",
+    "flutter test --no-pub": {
+      "passed": 670,
+      "skipped": 7,
+      "mallTests": 24,
+      "concurrency": 2
+    },
+    "flutter build ios --simulator --no-pub": "passed",
+    "XCTest MallStillnessWindow on iOS simulator": "1 passed",
+    "flutter build ios --release --no-codesign --no-pub": "passed (unsigned device build)"
+  },
+  "covered": [
+    "Flutter recording UI, OCR suggestion and review, two entrances, encrypted save, app reopen and two routes from the same start",
+    "Shared shortest directed routes, missing reverse link, alternate floor coverage, persisted closure and idempotent retry",
+    "Stationary branch view, repeated frames, step-only observations, competing branches and stale turn evidence",
+    "Off-route movement with and without a connected detour",
+    "Approach preview and at-junction announcements through the Flutter accessibility channel",
+    "Distant sign suppression, verified door and side, fresh entrance recheck and end of guidance",
+    "Camera interruption withdraws directions and discards unfinished recordings",
+    "Second entrance joins an existing corridor after an explicit turn check; a recorded arrival can start a trip",
+    "Ordered reviewed signs, steps and a fresh endpoint support relocalization; wrong order or stationary views do not advance",
+    "Door confirmation requires new inertial stillness samples and directional image layout; repeated steps alone cannot confirm arrival",
+    "Closure at eight saved recording versions survives reopening; concurrent reports and interrupted acknowledgment are covered"
+  ],
+  "fieldAcceptance": {
+    "status": "pending",
+    "device": "iPhone 15 Pro Max",
+    "setup": "VoiceOver enabled, phone mounted centrally on the chest, rear camera facing forward",
+    "checks": [
+      "Record and reopen two shops on a shared fork using the same phone",
+      "Distinguish stationarily looking into a branch from walking into it",
+      "Measure whether the prepare and turn announcements are audible before choosing an exit",
+      "Confirm arrival only outside the actual entrance, with the correct side",
+      "Try the straight and turning exits, interrupt the camera, walk past the entrance, stop facing away and then face the recorded direction; note actual audible cue timing",
+      "Reconnect from the second start, report a closure in the test map and verify it after reopening"
+    ],
+    "site": "Real shopping mall chosen on site; record the actual floor, two open shops, entrance sides, shared junction and second start. Mannings, KFC and the bookshop in automated replays are fictional route fixtures."
+  },
+  "recordingFlowFollowUp": {
+    "sourceBaseline": "bde6dde",
+    "verification": {
+      "flutter analyze --no-pub": "passed",
+      "flutter test --no-pub --concurrency=2": {
+        "passed": 671,
+        "skipped": 7
+      },
+      "flutter build ios --simulator --no-pub": "passed"
+    },
+    "covered": [
+      "Reproduced a pause during the old start-name dialog dropping the start, then verified the previously captured photo can be named and the recorder can resume from it.",
+      "The first-start action gives way to the passage controls. Extra entrances can be recorded separately.",
+      "Sign recognition is shown after capture. Door capture pre-fills recognized text, supports choosing another candidate and manual entry when OCR is empty, and saves without taking a second photo.",
+      "The fork, reconnection, and reopened shop routes still work using the iOS camera and Vision channel fixtures."
+    ],
+    "fieldAcceptance": "pending real iPhone VoiceOver recording in a mall, including on-device OCR and interruption during naming"
+  }
+}

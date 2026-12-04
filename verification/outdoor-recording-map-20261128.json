@@ -1,0 +1,41 @@
+{
+  "date": "2026-11-28",
+  "scope": "iPhone foreground outdoor recording screen",
+  "checkpoint": "source",
+  "map": {
+    "provider": "Apple MapKit",
+    "locationSource": "OutdoorRecorder accepted Core Location fix",
+    "livePosition": "latest accepted coordinate with horizontal accuracy circle",
+    "geometry": "one polyline per recorded segment and annotations at manual mark positions",
+    "onLossOrPause": "remove the live dot and accuracy circle; retain recorded segments and marks"
+  },
+  "checks": {
+    "flutterAnalyze": "no issues",
+    "outdoorTestsPassed": 25,
+    "fullFlutterTestsPassed": 652,
+    "fullFlutterConfiguration": "config/scene.ios-trial.json",
+    "iosSimulatorDebugBuild": "passed",
+    "widgetCoverage": [
+      "fresh fix, map update before movement is confirmed, and single location subscription",
+      "weak fix, segmented recovery and pause",
+      "direct marking, undo, accessible feedback, text and audio notes, save retry",
+      "reaching landmark buttons at double text size on a 320 by 568 logical screen"
+    ],
+    "simulatorUI": {
+      "device": "iPhone 18 Pro simulator, iOS 27.0",
+      "location": "synthetic",
+      "passed": [
+        "open outdoor recorder from home through navigation",
+        "find accessible current location after a simulated fix",
+        "check five successive synthetic coordinates against the accessible map and confirm multiple recorded track points",
+        "tap Steps and Turn left directly and verify two landmarks",
+        "undo and pause; verify current-location label is withdrawn"
+      ],
+      "screenshot": "verification/ui/outdoor-recording-map-20261128.png"
+    }
+  },
+  "deviceAcceptance": {
+    "installedOnPhysicalPhoneThisChange": false,
+    "pending": ["outdoor GPS and map following on a physical iPhone", "spoken VoiceOver, focus and marking during a walk"]
+  }
+}

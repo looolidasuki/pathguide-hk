@@ -92,8 +92,11 @@ abstract final class RoutePlatform {
   static bool get isAndroid => debugAndroid ?? (!kIsWeb && Platform.isAndroid);
 
   /// Native route camera and landmark plugins exist on iOS and Android.
+  /// Respects [defaultTargetPlatform] for iOS widget tests (matching upstream
+  /// and [RouteLearningStore.platformOpener]) while keeping Android gated on
+  /// the real host OS ([isAndroid]) so default host tests stay isolated.
   static bool get captureSupported =>
-      debugAndroid ?? (!kIsWeb && (Platform.isIOS || Platform.isAndroid));
+      !kIsWeb && (defaultTargetPlatform == TargetPlatform.iOS || isAndroid);
 
   static RouteCameraProfile get camera =>
       isAndroid ? RouteCameraProfile.camerax : RouteCameraProfile.avfoundation;

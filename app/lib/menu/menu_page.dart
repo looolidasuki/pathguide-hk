@@ -275,6 +275,58 @@ class _MenuPageState extends State<MenuPage> with WidgetsBindingObserver {
     return '辨識完成。請選擇要讀出的文字。';
   }
 
+  Future<void> _findWord(MenuDocument document) async {
+    await _stop();
+    if (!mounted || !_foreground || document != _menu.document) return;
+    var draft = _word;
+    final word = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        scrollable: true,
+        title: const AppText('找字詞'),
+        content: TextFormField(
+          autofocus: true,
+          initialValue: draft,
+          decoration: InputDecoration(labelText: ctx.tr('輸入要找的字詞')),
+          textInputAction: TextInputAction.search,
+          onChanged: (value) => draft = value,
+          onFieldSubmitted: (value) => Navigator.pop(ctx, value),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const AppText('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, draft),
+            child: const AppText('搜尋'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted ||
+        !_foreground ||
+        word == null ||
+        document != _menu.document) {
+      return;
+    }
+    setState(() {
+      _word = word.trim();
+      _visibleLimit = 30;
+    });
+    if (_word.isNotEmpty) {
+      final count = document.readingLines
+          .where(
+            (line) => line.text.toLowerCase().contains(_word.toLowerCase()),
+          )
+          .length;
+      final message = count == 0
+          ? context.tr('找不到相符字詞。')
+          : '${context.tr('相符段落數目')}: $count';
+      await _say(message, literal: true);
+    }
+  }
+
   List<Widget> _readingResults(MenuDocument document) {
     final result = readingSections(document.readingLines);
     final query = _word.trim().toLowerCase();
@@ -288,14 +340,33 @@ class _MenuPageState extends State<MenuPage> with WidgetsBindingObserver {
         const AppText('可能只讀到部分文字，可查看現有內容或重拍。'),
       if (result.uncertainOrder) const AppText('版面次序待核對，請逐區閱讀。'),
       if (result.lines.isNotEmpty) ...[
-        TextFormField(
-          initialValue: _word,
-          decoration: InputDecoration(labelText: context.tr('找字詞')),
-          onChanged: (value) => setState(() {
-            _word = value;
-            _visibleLimit = 30;
-          }),
+        FilledButton.icon(
+          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(60)),
+          onPressed: () {
+            final directions = labelDirections(
+              result.lines,
+              uncertainOrder: result.uncertainOrder,
+            );
+            final text = directions == null
+                ? context.tr('未能確認用法段落，請近距離重拍標籤。')
+                : '${context.tr('用法段落可讀到的原文')}: $directions';
+            setState(() => _lastSection = text);
+            unawaited(_say(text, literal: true));
+          },
+          icon: const Icon(Icons.record_voice_over),
+          label: const AppText('讀出用法'),
         ),
+        if (_word.isNotEmpty)
+          OutlinedButton(
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size.fromHeight(56),
+            ),
+            onPressed: () => setState(() {
+              _word = '';
+              _visibleLimit = 30;
+            }),
+            child: Text('${context.tr('清除搜尋')} · $_word'),
+          ),
         if (_lastSection case final text?)
           TextButton(
             onPressed: () => _say(text, literal: true),
@@ -339,6 +410,20 @@ class _MenuPageState extends State<MenuPage> with WidgetsBindingObserver {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              if (widget.generalReading &&
+                  !_showMenu &&
+                  document != null &&
+                  document.readingLines.isNotEmpty) ...[
+                FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size.fromHeight(60),
+                  ),
+                  onPressed: _menu.busy ? null : () => _findWord(document),
+                  icon: const Icon(Icons.search),
+                  label: const AppText('找字詞'),
+                ),
+                const SizedBox(height: 8),
+              ],
               if (widget.generalReading && document != null)
                 OutlinedButton(
                   onPressed: _menu.busy

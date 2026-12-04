@@ -1,6 +1,7 @@
 import ARKit
 import AVFoundation
 import CoreImage
+import CoreMotion
 import CryptoKit
 import Flutter
 import ImageIO
@@ -209,6 +210,100 @@ enum RouteKeyframeEncoder {
   }
 }
 
+/// Sample times use the same host clock as the camera. Gaps and motion break
+/// the interval, and a frame can only use observations at or before exposure.
+struct MallStillnessWindow {
+  private var lastTime: Double?
+  private var quietSince: Double?
+  private var samples: [(time: Double, quiet: Bool)] = []
+
+  mutating func add(time: Double, accelerationSquared: Double, rotationSquared: Double) {
+    guard time.isFinite, time >= 0, lastTime.map({ time > $0 }) ?? true else { return }
+    if let lastTime, time - lastTime > 0.3 { quietSince = nil }
+    lastTime = time
+    // Engineering thresholds for the chest-mounted pilot.
+    let quiet = (0..<(0.04 * 0.04)).contains(accelerationSquared)
+      && (0..<(0.1 * 0.1)).contains(rotationSquared)
+    quietSince = quiet ? (quietSince ?? time) : nil
+    samples.append((time, quietSince.map { time - $0 >= 1.5 } ?? false))
+    if samples.count > 30 { samples.removeFirst() }
+  }
+
+  func stationarySample(at captured: Double) -> Double? {
+    guard let sample = samples.last(where: { $0.time <= captured }),
+      captured - sample.time <= 0.3, sample.quiet else { return nil }
+    return sample.time
+  }
+}
+
+/// Cumulative steps from this explicitly started session. The last few
+/// samples are timestamped on the same host clock as the camera frames.
+private final class RouteWalkingSamples {
+  private let pedometer = CMPedometer()
+  private let motion = CMMotionManager()
+  private var stillness = MallStillnessWindow()
+  private let started = CMClockGetTime(CMClockGetHostTimeClock()).seconds
+  private var samples: [(time: Double, steps: Int)] = []
+  private var active = true
+
+  init() {
+    guard CMPedometer.isStepCountingAvailable() else { return }
+    if motion.isDeviceMotionAvailable {
+      motion.deviceMotionUpdateInterval = 0.1
+      motion.startDeviceMotionUpdates(to: .main) { [weak self] value, _ in
+        guard let self, self.active, let value else { return }
+        let t = value.timestamp, a = value.userAcceleration, r = value.rotationRate
+        guard t >= self.started else { return }
+        self.stillness.add(time: t,
+          accelerationSquared: a.x * a.x + a.y * a.y + a.z * a.z,
+          rotationSquared: r.x * r.x + r.y * r.y + r.z * r.z)
+      }
+    }
+    pedometer.startUpdates(from: Date()) { [weak self] data, _ in
+      guard let data else { return }
+      let delay = Date().timeIntervalSince(data.endDate)
+      guard delay.isFinite, (0...4).contains(delay) else { return }
+      let time = CMClockGetTime(CMClockGetHostTimeClock()).seconds - delay
+      let steps = data.numberOfSteps.intValue
+      DispatchQueue.main.async {
+        guard let self, self.active, time >= self.started, steps >= 0,
+          self.samples.last.map({ $0.time < time && $0.steps <= steps }) ?? true else { return }
+        self.samples.append((time, steps))
+        if self.samples.count > 16 { self.samples.removeFirst() }
+      }
+    }
+  }
+
+  var status: String {
+    guard CMPedometer.isStepCountingAvailable() else { return "unavailable" }
+    switch CMPedometer.authorizationStatus() {
+    case .authorized: return "available"
+    case .denied, .restricted: return "denied"
+    default: return "pending"
+    }
+  }
+
+  func steps(at captured: Double) -> Int? {
+    guard status == "available", captured >= started else { return nil }
+    if let sample = samples.last(where: { $0.time <= captured }) {
+      return captured - sample.time <= 4 ? sample.steps : nil
+    }
+    return samples.isEmpty && captured - started <= 4 ? 0 : nil
+  }
+
+  func stationarySample(at captured: Double) -> Double? {
+    status == "available" ? stillness.stationarySample(at: captured) : nil
+  }
+
+  func stop() {
+    active = false
+    samples.removeAll()
+    motion.stopDeviceMotionUpdates()
+    stillness = MallStillnessWindow()
+    pedometer.stopUpdates()
+  }
+}
+
 final class RouteCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
   private let methods: FlutterMethodChannel
   private let events: FlutterEventChannel
@@ -232,6 +327,7 @@ final class RouteCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
   // Remains busy through cancellation until the old encoder actually drains.
   private var encodingToken: UUID?
   private weak var preview: RouteCameraPreviewView?
+  private var walking: RouteWalkingSamples?
   static let maxAgeMs = 1000.0 // Capture-only engineering profile, not a walking threshold.
 
   init(messenger: FlutterBinaryMessenger, coordinator: CameraCoordinator = .shared,
@@ -369,6 +465,8 @@ final class RouteCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
       result(failure("stale_request")); return
     }
     let previous = access
+    walking?.stop()
+    walking = nil
     let previousCapture = pending, cancelledCapture = failure("cancelled")
     pending = nil
     let next = RouteCaptureContext(requestID: id, session: session, generation: generation,
@@ -377,6 +475,8 @@ final class RouteCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
     let client = CameraLeaseClient(owner: .route, coordinator: coordinator) { [weak self] in
       reply.finish(["status": "paused", "session": next.session, "generation": next.generation])
       guard let self, self.context?.epoch == next.epoch else { return }
+      self.walking?.stop()
+      self.walking = nil
       self.mailbox.invalidate()
       if ["running", "starting"].contains(self.state) { self.publish("paused") }
       if self.context?.epoch == next.epoch { self.cancelPending() }
@@ -420,6 +520,9 @@ final class RouteCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
               self.preview?.captureLayer.session = running ? self.driver.previewSession : nil
               self.preview?.setNeedsLayout()
               self.preview?.layoutIfNeeded()
+              if running, args["trackWalking"] as? Bool == true {
+                self.walking = RouteWalkingSamples()
+              }
               self.publish(running ? "running" : "unavailable")
               reply.finish(self.failure(running ? "running" : "unavailable"))
               if !running { client.cancel() }
@@ -444,6 +547,8 @@ final class RouteCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
   private func stop(status: String, completion: @escaping (Bool) -> Void) {
     let stopping = access, epoch = context?.epoch
     let interim = status == "stopped" ? "stopping" : status
+    walking?.stop()
+    walking = nil
     mailbox.invalidate(); state = interim; cancelPending()
     if context?.epoch == epoch { publish(interim) }
     let finished: (Bool) -> Void = { confirmed in
@@ -468,8 +573,13 @@ final class RouteCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
         self.pending = nil
         guard self.access?.isCurrent == true, self.context?.epoch == frame.context.epoch,
           self.isActive() else { reply.finish(self.failure("paused")); return }
-        let header = frame.header(requestID: requestID, now: self.now())
+        var header = frame.header(requestID: requestID, now: self.now())
         guard self.valid(header) else { reply.finish(["status": self.validity(header), "header": header]); return }
+        if let walking = self.walking, let captured = header["capturedHostSeconds"] as? Double {
+          header["walkingStatus"] = walking.status
+          if let steps = walking.steps(at: captured) { header["walkingSteps"] = steps }
+          if let time = walking.stationarySample(at: captured) { header["stationaryHostSeconds"] = time }
+        }
         guard case .success(let value) = encoded, !value.data.isEmpty,
           value.data.count <= RouteKeyframeEncoder.maxBytes, value.width > 0, value.height > 0,
           max(value.width, value.height) <= RouteKeyframeEncoder.maxSide else {

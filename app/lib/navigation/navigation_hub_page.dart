@@ -10,10 +10,12 @@ class NavigationHubPage extends StatelessWidget {
     required this.onLibrary,
     required this.onRecord,
     this.onRecordOutdoor,
+    this.onMall,
     required this.onBack,
   });
   final AppSettings settings;
   final VoidCallback? onRecordOutdoor;
+  final VoidCallback? onMall;
   final VoidCallback onSearch, onLibrary, onRecord, onBack;
   String t(String zh, String en) =>
       settings.language == AppLanguage.english ? en : zh;
@@ -75,6 +77,17 @@ class NavigationHubPage extends StatelessWidget {
           Colors.teal.shade800,
           onRecord,
         ),
+        if (onMall != null)
+          _entry(
+            t('商場搵舖', 'Find a shop'),
+            t(
+              '用已錄商場路網搵店舖，或者由同行者錄路。',
+              'Find a shop on a recorded mall map, or have a companion record it.',
+            ),
+            Icons.storefront_outlined,
+            Colors.indigo.shade800,
+            onMall!,
+          ),
       ],
     ),
   );

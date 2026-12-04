@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/semantics.dart';
 
 import '../navigation/navigation_models.dart';
 import '../navigation/navigation_services.dart';
@@ -9,7 +8,9 @@ import '../route_memory/route_audio_note_dialog.dart';
 import '../route_memory/route_package.dart';
 import '../settings/app_settings.dart';
 import '../tts/announcer.dart';
+import '../ui/app_theme.dart';
 import 'outdoor_recorder.dart';
+import 'outdoor_recording_map.dart';
 import 'outdoor_route_page_state.dart';
 import 'outdoor_route_store.dart';
 import 'outdoor_track.dart';
@@ -41,13 +42,10 @@ class _OutdoorRecordingPageState
   final _recorder = OutdoorRecorder();
   final _id = OutdoorRouteStore.newId();
   final _name = TextEditingController();
-  final _markFocus = FocusNode();
-  final _markButton = GlobalKey();
-  final _markMessage = ValueNotifier<String?>(null);
+  String? _markMessage;
   OutdoorTrack? _track;
   String? _saveError;
-  bool _panelOpen = false,
-      _noteOpen = false,
+  bool _noteOpen = false,
       _saving = false,
       _confirmingExit = false,
       _exiting = false;
@@ -107,7 +105,10 @@ class _OutdoorRecordingPageState
   void _change(VoidCallback action, {bool announce = false}) {
     if (!mounted || _track != null || _exiting) return;
     final previous = _recorder.state;
-    setState(action);
+    setState(() {
+      action();
+      if (_recorder.state != previous) _markMessage = null;
+    });
     if (_recorder.atCapacity) unawaited(setLocating(false));
     if ((announce || previous != _recorder.state) && !_noteOpen) {
       unawaited(say(_status));
@@ -146,7 +147,7 @@ class _OutdoorRecordingPageState
   String _title(OutdoorMarkKind kind) => tr(kind.zh, kind.en);
 
   void _markFeedback(String message) {
-    _markMessage.value = message;
+    setState(() => _markMessage = message);
     unawaited(say(message));
   }
 
@@ -160,7 +161,6 @@ class _OutdoorRecordingPageState
     final result = mark == null || !foreground
         ? OutdoorMarkResult.noPosition
         : _recorder.addMark(mark, now, text: text, audio: audio);
-    setState(() {});
     _markFeedback(switch (result) {
       OutdoorMarkResult.added => tr(
         '已加路標，${_title(kind)}。',
@@ -181,7 +181,7 @@ class _OutdoorRecordingPageState
     });
   }
 
-  Future<void> _editNote(BuildContext sheet, OutdoorMarkKind kind) async {
+  Future<void> _editNote(OutdoorMarkKind kind) async {
     if (_noteOpen) return;
     final position = _recorder.makeMark(kind, now);
     if (position == null) {
@@ -190,14 +190,14 @@ class _OutdoorRecordingPageState
     }
     _noteOpen = true;
     await stopSpeech();
-    if (!mounted || !sheet.mounted || !foreground) {
+    if (!mounted || !foreground) {
       _noteOpen = false;
       return;
     }
     if (kind == OutdoorMarkKind.audio) {
       RouteAudioNote? audio;
       await showDialog<void>(
-        context: sheet,
+        context: context,
         builder: (_) => RouteAudioNoteDialog(
           markName: tr('目前位置', 'Current position'),
           initial: null,
@@ -210,14 +210,14 @@ class _OutdoorRecordingPageState
         ),
       );
       _noteOpen = false;
-      if (mounted && _panelOpen && audio != null) {
+      if (mounted && audio != null) {
         _applyMark(kind, position: position, audio: audio);
       }
       return;
     }
     var text = '';
     final note = await showDialog<String>(
-      context: sheet,
+      context: context,
       builder: (ctx) => AlertDialog(
         title: Text(tr('文字備註', 'Text note')),
         scrollable: true,
@@ -240,157 +240,22 @@ class _OutdoorRecordingPageState
       ),
     );
     _noteOpen = false;
-    if (mounted && _panelOpen && note != null) {
+    if (mounted && note != null) {
       _applyMark(kind, position: position, text: note);
     }
   }
 
-  Future<void> _openMarks() async {
-    if (_panelOpen) return;
-    _panelOpen = true;
-    _markMessage.value = null;
-    final route = ModalBottomSheetRoute<void>(
-      isScrollControlled: true,
-      useSafeArea: true,
-      settings: const RouteSettings(name: 'outdoor-marks'),
-      builder: (sheet) => SafeArea(
-        top: false,
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Semantics(
-                header: true,
-                child: Text(
-                  tr('加路標', 'Add landmark'),
-                  style: Theme.of(sheet).textTheme.titleLarge,
-                ),
-              ),
-              const SizedBox(height: 8),
-              ValueListenableBuilder<String?>(
-                valueListenable: _markMessage,
-                builder: (context, message, _) =>
-                    Text(message ?? tr('選擇要記低嘅提示。', 'Choose a cue to record.'))
-                        .withLiveStatus(liveFallback(context)),
-              ),
-              _group(
-                tr('設施', 'Facilities'),
-                OutdoorMarkKind.values.take(8),
-                sheet,
-              ),
-              _group(
-                tr('方向', 'Directions'),
-                OutdoorMarkKind.values.skip(8).take(6),
-                sheet,
-              ),
-              _group(tr('備註', 'Notes'), [
-                if (RouteNoteAudio.supported) OutdoorMarkKind.audio,
-                OutdoorMarkKind.text,
-              ], sheet),
-              OutlinedButton.icon(
-                icon: const Icon(Icons.undo),
-                onPressed: () {
-                  final removed = _recorder.undo();
-                  setState(() {});
-                  _markFeedback(
-                    removed == null
-                        ? tr('未有路標可以撤銷。', 'There is no landmark to undo.')
-                        : tr(
-                            '已撤銷上個路標，${_title(removed.kind)}。',
-                            'Last landmark removed, ${_title(removed.kind)}.',
-                          ),
-                  );
-                },
-                label: Text(tr('撤銷上個路標', 'Undo last landmark')),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.pop(sheet),
-                child: Text(tr('返回錄路', 'Back to recording')),
-              ),
-            ],
-          ),
+  void _undoMark() {
+    final removed = _recorder.undo();
+    if (removed != null) {
+      _markFeedback(
+        tr(
+          '已撤銷上個路標，${_title(removed.kind)}。',
+          'Last landmark removed, ${_title(removed.kind)}.',
         ),
-      ),
-    );
-    await Navigator.of(context).push(route);
-    await route.completed;
-    _panelOpen = false;
-    if (!mounted) return;
-    _markFocus.requestFocus();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && MediaQuery.accessibleNavigationOf(context)) {
-        _markButton.currentContext?.findRenderObject()?.sendSemanticsEvent(
-          const FocusSemanticEvent(),
-        );
-      }
-    });
-    WidgetsBinding.instance.ensureVisualUpdate();
+      );
+    }
   }
-
-  Widget _group(
-    String title,
-    Iterable<OutdoorMarkKind> kinds,
-    BuildContext sheet,
-  ) => Padding(
-    padding: const EdgeInsets.only(top: 12, bottom: 8),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Semantics(header: true, child: Text(title)),
-        const SizedBox(height: 6),
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final columns =
-                MediaQuery.textScalerOf(context).scale(14) >= 19 ||
-                    constraints.maxWidth < 320
-                ? 2
-                : 4;
-            final width = (constraints.maxWidth - (columns - 1) * 6) / columns;
-            return Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                for (final kind in kinds)
-                  SizedBox(
-                    width: width,
-                    child: FilledButton.tonal(
-                      style: FilledButton.styleFrom(
-                        minimumSize: const Size(48, 64),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 4,
-                          vertical: 8,
-                        ),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                      onPressed: () {
-                        if (kind == OutdoorMarkKind.audio ||
-                            kind == OutdoorMarkKind.text) {
-                          unawaited(_editNote(sheet, kind));
-                        } else {
-                          _applyMark(kind);
-                        }
-                      },
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(_icons[kind], size: 22),
-                          const SizedBox(height: 4),
-                          Text(_title(kind), textAlign: TextAlign.center),
-                        ],
-                      ),
-                    ),
-                  ),
-              ],
-            );
-          },
-        ),
-      ],
-    ),
-  );
 
   void _finish() {
     if (_track != null) return;
@@ -479,90 +344,332 @@ class _OutdoorRecordingPageState
     if (mounted) Navigator.pop(context);
   }
 
-  List<Widget> _summary() {
-    final speed = _recorder.speed, accuracy = _recorder.accuracy;
-    return [
-      Text(_status).withLiveStatus(liveFallback(context)),
-      const SizedBox(height: 16),
-      Text(
-        tr('錄路摘要', 'Recording summary'),
-        style: Theme.of(context).textTheme.titleLarge,
+  Widget _summary() {
+    final speed = _recorder.speed;
+    final accuracy = _recorder.accuracy;
+    final duration = _recorder.elapsedAt(now);
+    final elapsed = [
+      if (duration.inHours > 0) duration.inHours.toString(),
+      duration.inMinutes.remainder(60).toString().padLeft(2, '0'),
+      duration.inSeconds.remainder(60).toString().padLeft(2, '0'),
+    ].join(':');
+    final distance = outdoorDistanceLabel(_recorder.distance, english);
+    final speedValue = speed == null ? null : (speed * 3.6).toStringAsFixed(1);
+    final points = tr(
+      '軌跡點 ${_recorder.pointCount}',
+      'Track points ${_recorder.pointCount}',
+    );
+    final marks = tr(
+      '路標 ${_recorder.markCount}',
+      'Landmarks ${_recorder.markCount}',
+    );
+    final summary = [
+      tr('累計距離 $distance', 'Distance $distance'),
+      tr(
+        '錄製時間 ${outdoorDurationLabel(duration, false)}',
+        'Recording time ${outdoorDurationLabel(duration, true)}',
       ),
-      Semantics(
-        container: true,
-        child: MergeSemantics(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                tr(
-                  '累計距離 ${outdoorDistanceLabel(_recorder.distance, english)}',
-                  'Distance ${outdoorDistanceLabel(_recorder.distance, english)}',
-                ),
-              ),
-              Text(
-                tr(
-                  '錄製時間 ${outdoorDurationLabel(_recorder.elapsedAt(now), english)}',
-                  'Recording time ${outdoorDurationLabel(_recorder.elapsedAt(now), english)}',
-                ),
-              ),
-              Text(
-                speed == null
-                    ? tr('速度暫未能確定', 'Speed unavailable')
-                    : tr(
-                        '目前速度 ${(speed * 3.6).toStringAsFixed(1)} 公里／小時',
-                        'Speed ${(speed * 3.6).toStringAsFixed(1)} kilometres per hour',
-                      ),
-              ),
-              Text(
-                accuracy == null
-                    ? tr('GPS 定位精度暫未能確定', 'GPS accuracy unavailable')
-                    : tr(
-                        'GPS 定位精度 ${accuracy.round()} 米',
-                        'GPS accuracy ${accuracy.round()} metres',
-                      ),
-              ),
-              Text(
-                tr(
-                  '軌跡點 ${_recorder.pointCount}',
-                  'Track points ${_recorder.pointCount}',
-                ),
-              ),
-              Text(
-                tr(
-                  '路標 ${_recorder.markCount}',
-                  'Landmarks ${_recorder.markCount}',
-                ),
-              ),
-            ],
-          ),
-        ),
+      speed == null
+          ? tr('速度暫未能確定', 'Speed unavailable')
+          : tr(
+              '目前速度 $speedValue 公里／小時',
+              'Speed $speedValue kilometres per hour',
+            ),
+      points,
+      marks,
+    ];
+    final metrics = [
+      (tr('距離', 'Distance'), distance),
+      (tr('時間', 'Time'), elapsed),
+      (
+        tr('速度', 'Speed'),
+        speedValue == null ? tr('未確定', 'Unknown') : '$speedValue km/h',
       ),
     ];
+    final statusColor = accuracy == null
+        ? AppColors.warning
+        : AppColors.success;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: const Color(0xEF0D1B2A),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  accuracy == null
+                      ? Icons.location_searching
+                      : Icons.my_location,
+                  size: 17,
+                  color: statusColor,
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    _status,
+                    style: const TextStyle(color: Colors.white),
+                  ).withLiveStatus(liveFallback(context)),
+                ),
+                if (accuracy != null)
+                  Text(
+                    '±${accuracy.round()} m',
+                    semanticsLabel: tr(
+                      'GPS 定位精度 ${accuracy.round()} 米',
+                      'GPS accuracy ${accuracy.round()} metres',
+                    ),
+                    style: TextStyle(
+                      color: statusColor,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+              ],
+            ),
+            const Divider(height: 12, color: AppColors.border),
+            Semantics(
+              container: true,
+              excludeSemantics: true,
+              label: summary.join(english ? '. ' : '。'),
+              child: Column(
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      for (final (label, value) in metrics)
+                        Expanded(
+                          child: Column(
+                            children: [
+                              Text(
+                                label,
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(
+                                  color: AppColors.textMuted,
+                                  fontSize: 13,
+                                ),
+                              ),
+                              Text(
+                                value,
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 17,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '$points   ·   $marks',
+                    style: const TextStyle(
+                      color: AppColors.textMuted,
+                      fontSize: 13,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
-  List<Widget> _recordingActions() => [
-    FilledButton.icon(
-      key: _markButton,
-      focusNode: _markFocus,
-      onPressed: _openMarks,
-      icon: const Icon(Icons.add_location_alt_outlined),
-      label: Text(tr('加路標', 'Add landmark')),
+  Widget _mapPane() => LayoutBuilder(
+    builder: (context, size) => Stack(
+      fit: StackFit.expand,
+      children: [
+        OutdoorRecordingMap(recorder: _recorder, english: english),
+        Positioned(
+          top: 8,
+          left: 12,
+          right: 12,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: size.maxHeight * 0.42),
+            child: SingleChildScrollView(primary: false, child: _summary()),
+          ),
+        ),
+      ],
     ),
-    OutlinedButton(
-      onPressed: _recorder.atCapacity ? null : _pauseResume,
-      child: Text(
+  );
+
+  Widget _controls() {
+    final resume =
         _recorder.manuallyPaused ||
-                _recorder.state == OutdoorRecordingState.permission
-            ? tr('繼續', 'Resume')
-            : tr('暫停', 'Pause'),
+        _recorder.state == OutdoorRecordingState.permission;
+    final actions = [
+      (
+        tr('撤銷', 'Undo'),
+        tr('撤銷上個路標', 'Undo last landmark'),
+        Icons.undo,
+        _recorder.markCount == 0 ? null : _undoMark,
       ),
-    ),
-    FilledButton(
-      onPressed: _finish,
-      child: Text(tr('結束並保存', 'Finish and save')),
-    ),
-  ];
+      (
+        resume ? tr('繼續', 'Resume') : tr('暫停', 'Pause'),
+        resume ? tr('繼續', 'Resume') : tr('暫停', 'Pause'),
+        resume ? Icons.play_arrow : Icons.pause,
+        _recorder.atCapacity ? null : _pauseResume,
+      ),
+      (
+        tr('結束並保存', 'Finish and save'),
+        tr('結束並保存', 'Finish and save'),
+        Icons.check,
+        _finish,
+      ),
+    ];
+    final kinds = OutdoorMarkKind.values.where(
+      (kind) => kind != OutdoorMarkKind.audio || RouteNoteAudio.supported,
+    );
+    return Material(
+      color: AppColors.surface,
+      child: SingleChildScrollView(
+        primary: false,
+        padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+        child: LayoutBuilder(
+          builder: (context, size) {
+            final large = MediaQuery.textScalerOf(context).scale(14) >= 20;
+            final columns = large || size.maxWidth < 300 ? 2 : 4;
+            final width = (size.maxWidth - (columns - 1) * 6) / columns;
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final (label, spoken, icon, action) in actions)
+                      SizedBox(
+                        width: large ? size.maxWidth : (size.maxWidth - 12) / 3,
+                        child: _tile(
+                          label,
+                          icon,
+                          action,
+                          semanticsLabel: spoken,
+                          color: icon == Icons.check
+                              ? const Color(0xFF19624E)
+                              : AppColors.surfaceRaised,
+                          horizontal: large,
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final kind in kinds)
+                      SizedBox(
+                        width: width,
+                        child: _tile(
+                          _title(kind),
+                          _icons[kind]!,
+                          () {
+                            if (kind == OutdoorMarkKind.audio ||
+                                kind == OutdoorMarkKind.text) {
+                              unawaited(_editNote(kind));
+                            } else {
+                              _applyMark(kind);
+                            }
+                          },
+                          color: switch (kind) {
+                            OutdoorMarkKind.steps ||
+                            OutdoorMarkKind.junction ||
+                            OutdoorMarkKind.door ||
+                            OutdoorMarkKind.toilet => const Color(0xFF643D86),
+                            OutdoorMarkKind.subway ||
+                            OutdoorMarkKind.footbridge ||
+                            OutdoorMarkKind.busStop ||
+                            OutdoorMarkKind.parking => const Color(0xFF11655F),
+                            OutdoorMarkKind.bypassLeft ||
+                            OutdoorMarkKind.bypassRight => const Color(
+                              0xFF845022,
+                            ),
+                            OutdoorMarkKind.audio => const Color(0xFF983C4B),
+                            _ => const Color(0xFF325789),
+                          },
+                        ),
+                      ),
+                  ],
+                ),
+                if (_markMessage case final message?)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 5),
+                    child: Text(
+                      message,
+                      style: const TextStyle(color: Colors.white),
+                    ).withLiveStatus(liveFallback(context)),
+                  ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _tile(
+    String label,
+    IconData icon,
+    VoidCallback? action, {
+    required Color color,
+    String? semanticsLabel,
+    bool horizontal = false,
+  }) {
+    final contents = [
+      Icon(icon, size: 20),
+      SizedBox(width: horizontal ? 6 : 0, height: horizontal ? 0 : 3),
+      Text(label, semanticsLabel: semanticsLabel, textAlign: TextAlign.center),
+    ];
+    return FilledButton(
+      style: FilledButton.styleFrom(
+        backgroundColor: color,
+        foregroundColor: Colors.white,
+        disabledBackgroundColor: AppColors.surfaceRaised,
+        disabledForegroundColor: AppColors.textMuted,
+        minimumSize: const Size(48, 52),
+        padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 5),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      ),
+      onPressed: action,
+      child: horizontal
+          ? Wrap(
+              alignment: WrapAlignment.center,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: contents,
+            )
+          : Column(mainAxisSize: MainAxisSize.min, children: contents),
+    );
+  }
+
+  Widget _recordingBody() => LayoutBuilder(
+    builder: (context, size) {
+      if (size.maxWidth > size.maxHeight && size.maxWidth >= 640) {
+        return Row(
+          children: [
+            Expanded(child: _mapPane()),
+            Expanded(child: _controls()),
+          ],
+        );
+      }
+      return Column(
+        children: [
+          Expanded(child: _mapPane()),
+          ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: size.maxHeight * 0.52),
+            child: _controls(),
+          ),
+        ],
+      );
+    },
+  );
 
   @override
   Widget build(BuildContext context) => PopScope(
@@ -579,29 +686,12 @@ class _OutdoorRecordingPageState
               : tr('保存戶外路線', 'Save outdoor route'),
         ),
       ),
-      bottomNavigationBar: _track == null
-          ? SafeArea(
-              top: false,
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxHeight: MediaQuery.sizeOf(context).height * 0.45,
-                ),
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: _recordingActions(),
-                  ),
-                ),
-              ),
-            )
-          : null,
       body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(20),
-          children: _track == null
-              ? _summary()
-              : [
+        child: _track == null
+            ? _recordingBody()
+            : ListView(
+                padding: const EdgeInsets.all(20),
+                children: [
                   Text(outdoorDraftLabel(_track!.draftReason, english)),
                   TextField(
                     controller: _name,
@@ -624,7 +714,7 @@ class _OutdoorRecordingPageState
                     ),
                   ),
                 ],
-        ),
+              ),
       ),
     ),
   );
@@ -632,8 +722,6 @@ class _OutdoorRecordingPageState
   @override
   void dispose() {
     _name.dispose();
-    _markFocus.dispose();
-    _markMessage.dispose();
     super.dispose();
   }
 

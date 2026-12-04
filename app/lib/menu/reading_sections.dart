@@ -46,3 +46,50 @@ import 'menu_document.dart';
   }
   return (lines: lines, uncertainOrder: uncertain);
 }
+
+final _directionsHeading = RegExp(
+  r'^\s*(用法說明|使用說明|使用方法|用法|directions for use|directions|how to use|instructions for use)\s*[:：]?\s*',
+  caseSensitive: false,
+);
+final _nextHeading = RegExp(
+  r'^\s*(成分|成份|注意|警告|保存|儲存|ingredients\b|caution\b|warnings?\b|storage\b|store\b|mfg\b|exp\b)',
+  caseSensitive: false,
+);
+
+/// Extract only a labelled passage in one reliable reading order.
+String? labelDirections(List<MenuLine> lines, {required bool uncertainOrder}) {
+  if (uncertainOrder) return null;
+  final starts =
+      [
+        for (var i = 0; i < lines.length; i++)
+          if (_directionsHeading.hasMatch(lines[i].text)) i,
+      ]..sort((a, b) {
+        final aChinese = RegExp(r'[用使]').hasMatch(lines[a].text[0]);
+        final bChinese = RegExp(r'[用使]').hasMatch(lines[b].text[0]);
+        return aChinese == bChinese ? a.compareTo(b) : (aChinese ? -1 : 1);
+      });
+  for (final start in starts) {
+    final first = lines[start];
+    if (first.confidence < .5) continue;
+    final parts = <String>[];
+    for (var i = start; i < lines.length; i++) {
+      final line = lines[i];
+      if (line.page != first.page || line.confidence < .5) break;
+      if (i > start) {
+        final previous = lines[i - 1];
+        if (_directionsHeading.hasMatch(line.text) ||
+            _nextHeading.hasMatch(line.text) ||
+            line.top - previous.top > previous.height * 2.5 ||
+            (line.left - first.left).abs() > .12) {
+          break;
+        }
+      }
+      final text = i == start
+          ? line.text.replaceFirst(_directionsHeading, '').trim()
+          : line.text.trim();
+      if (text.isNotEmpty) parts.add(text);
+    }
+    if (parts.isNotEmpty) return parts.join(' ');
+  }
+  return null;
+}

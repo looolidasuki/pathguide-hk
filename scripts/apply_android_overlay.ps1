@@ -48,7 +48,7 @@
 [CmdletBinding()]
 param(
     [switch]$Check,
-    [string]$SourceRef = 'v1.12.2+32-android-sync.1'
+    [string]$SourceRef = 'v1.12.2+32-android-sync.2'
 )
 
 $ErrorActionPreference = 'Stop'

@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pathguide/menu/menu_document.dart';
+import 'package:pathguide/menu/reading_sections.dart';
 
 MenuLine line(
   String text, {
@@ -22,6 +23,24 @@ MenuLine line(
   confidence: confidence,
 );
 void main() {
+  test(
+    'directions stay within the labelled passage and require a reliable order',
+    () {
+      final lines = [
+        line('Directions for use: open the lid', y: .1),
+        line('用法說明：逆時針扭開樽蓋', y: .2),
+        line('使用後關閉蓋子', y: .24),
+        line('Ingredients: Aqua', y: .28),
+      ];
+      expect(labelDirections(lines, uncertainOrder: false), '逆時針扭開樽蓋 使用後關閉蓋子');
+      expect(labelDirections(lines, uncertainOrder: true), isNull);
+      expect(
+        labelDirections([line('上。使用後關閉蓋子')], uncertainOrder: false),
+        isNull,
+      );
+    },
+  );
+
   test('phone geometry pairs three-column dishes despite vertical boxes and covered glyphs', () {
     final fixture = jsonDecode(
       File('test/fixtures/menu/dense-menu.iphone-selected.json')

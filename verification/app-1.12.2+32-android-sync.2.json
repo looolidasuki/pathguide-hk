@@ -1,0 +1,47 @@
+{
+  "date": "2026-12-04",
+  "appVersion": "1.12.2+32",
+  "tag": "v1.12.2+32-android-sync.2",
+  "type": "upstream-sync",
+  "previousCheckpoint": {
+    "tag": "v1.12.2+32-android-sync.1",
+    "appVersion": "1.12.2+32"
+  },
+  "change": {
+    "upstreamSnapshot": "actiondarr/pathguide feature/cross-platform-navigation @ f9663bb (6 commits past 978a83b: 34f8062..f9663bb)",
+    "method": "git apply -3 of upstream diff 978a83b..f9663bb (47 files: slow-walk outdoor track confirmation, outdoor recording live map + inline landmarks, reading search reachability + local labelled directions, and same-floor mall shop navigation / interruption verification / photograph-before-label recording)",
+    "conflictsResolved": {
+      "code": "none (applied cleanly)",
+      "docs/BACKEND-DESIGN.zh-HK.md": "merged mall_routes_v1 / schema 10 / catalog v2 documentation while preserving Android landmark/storage notes and syncing S0-S7",
+      "docs/FRONTEND-DESIGN.zh-HK.md": "merged outdoor recording map/slow-walk notes and mall shop navigation entry (noted as iOS-only on Android) while preserving Android statuses and fork maintenance log"
+    },
+    "androidWorkAddedInThisSync": [
+      "app/lib/route_memory/route_platform_profile.dart: aligned RoutePlatform.captureSupported with RouteLearningStore.platformOpener (!kIsWeb && (defaultTargetPlatform == TargetPlatform.iOS || isAndroid)), fixing 3 Windows host mall_page_test failures running under TargetPlatform.iOS variant while keeping default host tests isolated"
+    ],
+    "overlayScript": "scripts/apply_android_overlay.ps1 SourceRef -> v1.12.2+32-android-sync.2; -Check reports 130 items ready; tests/test_android_overlay.py 57 checks pass"
+  },
+  "verification": {
+    "flutterAnalyze": "No issues found",
+    "flutterTestsPassed": 706,
+    "flutterTestsSkipped": 7,
+    "flutterTestsSkippedReason": "upstream scene-mode tests gated on SCENE_DESCRIPTION_ENABLED",
+    "androidJvmTestsPassed": 8,
+    "pythonTestsPassed": 501,
+    "pythonTestsSkipped": 1,
+    "androidDebugApkBuilt": true,
+    "debugApkSha256": "db7722d3f1090f13a2cb413e39cda6404a24640d78731b36f0a251ca0bd685fb",
+    "debugApkBytes": 293500008,
+    "deviceInstalled": false,
+    "iosBuildRun": false,
+    "androidManualTestRun": false
+  },
+  "androidParityAfterSync": {
+    "readingSearchAndLabelledDirections": "pure Dart UI/logic in menu_page.dart and reading_sections.dart; available on Android immediately alongside ML Kit OCR",
+    "mallShopNavigation": "gated to iOS upstream (_outdoorTracksSupported in app_shell.dart); mall_routes_v1 store reuses EncryptedRouteStore (cross-platform ready), but mall camera/walking guidance UI remains iOS-only",
+    "outdoorRecordingMapAndSlowWalk": "gated to iOS upstream (OutdoorRecordingMap.swift uses MapKit); Android NavigationPlugin.kt still lacks recordedTrack, sampledAtMillis, speed, and speedAccuracy"
+  },
+  "knownLimitations": [
+    "No Android device connected during this sync; changes have automated test and debug APK build verification only.",
+    "Both outdoor GPS recording/replay (F26) and same-floor mall shop navigation (schema 10) remain iOS-only upstream."
+  ]
+}

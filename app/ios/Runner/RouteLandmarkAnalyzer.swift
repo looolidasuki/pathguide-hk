@@ -25,6 +25,7 @@ struct RouteLandmarkAnalyzer {
   static let featureRevision = "vision-featureprint-v1"
   static let preprocessRevision = "upright-jpeg-v1"
   static func analyze(jpeg: Data, width: Int, height: Int,
+    includeText: Bool = true,
     cancelled: () -> Bool = { false }, publish: (VNRequest) -> Void = { _ in }) throws -> RouteLandmarkAnalysis {
     guard !cancelled() else { throw RouteLandmarkError.cancelled }
     guard jpeg.count <= 524288, jpeg.count >= 4, jpeg.prefix(2) == Data([255,216]),
@@ -52,7 +53,8 @@ struct RouteLandmarkAnalyzer {
       "visionRevision":VNGenerateImageFeaturePrintRequestRevision1,"archive":archive.base64EncodedString()], options:[.sortedKeys])
     guard bytes.count <= 65536 else { throw RouteLandmarkError.invalid }
     guard !cancelled() else { throw RouteLandmarkError.cancelled }
-    let profile = (try? RouteOCRProfile.current()) ?? RouteOCRProfile(revision: 2, languages: [])
+    let profile = (includeText ? try? RouteOCRProfile.current() : nil) ??
+      RouteOCRProfile(revision: 2, languages: [])
     var text: [String] = []
     if !profile.languages.isEmpty {
       let ocr = VNRecognizeTextRequest(); ocr.revision = profile.revision
@@ -74,19 +76,33 @@ struct RouteLandmarkAnalyzer {
   static func distance(_ first: Data,_ second: Data,
     feature: String = featureRevision, preprocess: String = preprocessRevision) throws -> Float {
     guard feature == featureRevision, preprocess == preprocessRevision else { throw RouteLandmarkError.incompatible }
-    func decode(_ bytes: Data) throws -> VNFeaturePrintObservation {
-      guard !bytes.isEmpty, bytes.count <= 65536,
-        let envelope = try JSONSerialization.jsonObject(with:bytes) as? [String:Any],
-        envelope["schema"] as? Int == 1,
-        envelope["featureRevision"] as? String == featureRevision,
-        envelope["preprocessRevision"] as? String == preprocessRevision,
-        envelope["visionRevision"] as? Int == VNGenerateImageFeaturePrintRequestRevision1,
-        let encoded = envelope["archive"] as? String, let archive = Data(base64Encoded:encoded),
-        let value = try NSKeyedUnarchiver.unarchivedObject(ofClass:VNFeaturePrintObservation.self,from:archive),
-        value.requestRevision == VNGenerateImageFeaturePrintRequestRevision1 else { throw RouteLandmarkError.incompatible }
-      return value
+    return try distance(decode(first), decode(second))
+  }
+
+  static func distances(_ query: Data, references: [Data],
+    cancelled: () -> Bool) throws -> [Double] {
+    let feature = try decode(query)
+    return try references.map { reference in
+      guard !cancelled() else { throw RouteLandmarkError.cancelled }
+      return Double(try distance(feature, decode(reference)))
     }
-    let a = try decode(first), b = try decode(second)
+  }
+
+  private static func decode(_ bytes: Data) throws -> VNFeaturePrintObservation {
+    guard !bytes.isEmpty, bytes.count <= 65536,
+      let envelope = try JSONSerialization.jsonObject(with:bytes) as? [String:Any],
+      envelope["schema"] as? Int == 1,
+      envelope["featureRevision"] as? String == featureRevision,
+      envelope["preprocessRevision"] as? String == preprocessRevision,
+      envelope["visionRevision"] as? Int == VNGenerateImageFeaturePrintRequestRevision1,
+      let encoded = envelope["archive"] as? String, let archive = Data(base64Encoded:encoded),
+      let value = try NSKeyedUnarchiver.unarchivedObject(ofClass:VNFeaturePrintObservation.self,from:archive),
+      value.requestRevision == VNGenerateImageFeaturePrintRequestRevision1 else { throw RouteLandmarkError.incompatible }
+    return value
+  }
+
+  private static func distance(_ a: VNFeaturePrintObservation,
+    _ b: VNFeaturePrintObservation) throws -> Float {
     var distance: Float = 0; try a.computeDistance(&distance,to:b)
     guard distance.isFinite, distance >= 0 else { throw RouteLandmarkError.invalid }
     return distance

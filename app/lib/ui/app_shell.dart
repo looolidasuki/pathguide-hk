@@ -14,6 +14,7 @@ import 'task_introduction.dart';
 import '../route_memory/route_capture_page.dart';
 import '../account/account_ui.dart';
 import '../menu/menu_page.dart';
+import '../mall/mall_page.dart';
 import '../navigation/navigation_page.dart';
 import '../navigation/navigation_hub_page.dart';
 import '../outdoor_routes/outdoor_recording_page.dart';
@@ -217,6 +218,13 @@ class _AppShellState extends State<AppShell> {
       onLibrary: () => _openRoutes(false),
       onRecord: () => _openRoutes(true),
       onRecordOutdoor: _outdoorTracksSupported ? _openOutdoorRecorder : null,
+      onMall: _outdoorTracksSupported
+          ? () => Navigator.of(context).push<void>(
+              MaterialPageRoute(
+                builder: (_) => MallPage(settings: widget.settings),
+              ),
+            )
+          : null,
       onBack: () => _select(AppSection.home),
     ),
     AppSection.outdoor => NavigationPage(

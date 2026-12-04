@@ -35,9 +35,9 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSMotionUsageDescription</key>
-	<string>場景分析用手機轉向及穩定狀態，避免讀出已轉離的畫面；不儲存動作資料。</string>
+	<string>場景分析用手機轉向和穩定狀態。商場導航結合步行訊號和相機畫面辨認位置。動作資料只在操作期間使用。</string>
 	<key>NSCameraUsageDescription</key>
-	<string>領路通需要使用相機作即時物件辨識、拍攝菜單文字及本機 LiDAR 表面測距。</string>
+	<string>領路通使用相機作物件及文字辨識、室內錄路和定位，以及本機表面測距。</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>在前景使用精確位置導航；選擇錄製戶外路線並保存後，軌跡會加密留在此裝置。</string>
 	<key>NSMicrophoneUsageDescription</key>

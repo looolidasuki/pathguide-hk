@@ -86,6 +86,13 @@ const english = <String, String>{
   "辨識完成。請選擇要讀出的文字。": "Recognition complete. Choose what to read aloud.",
   "可能只讀到部分文字，可查看現有內容或重拍。": "Recognition may be partial. Read the available text or retake the photo.",
   "版面次序待核對，請逐區閱讀。": "Reading order is uncertain. Read one section at a time.",
+  "輸入要找的字詞": "Enter a word or phrase",
+  "讀出用法": "Read directions for use",
+  "用法段落可讀到的原文": "Recognised text from the directions",
+  "未能確認用法段落，請近距離重拍標籤。":
+      "Could not identify the directions. Try a closer photo of the label.",
+  "清除搜尋": "Clear search",
+  "相符段落數目": "Matching passages",
   "找字詞": "Find words",
   "重讀上一段": "Read the last section again",
   "找不到相符字詞。": "No matching words.",

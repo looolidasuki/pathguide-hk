@@ -143,6 +143,17 @@ class RouteObservationSource {
   Future<RouteCaptureStatus> start({
     required String routeId,
     required int routeVersion,
+  }) => _start(routeId, routeVersion, trackWalking: false);
+
+  Future<RouteCaptureStatus> startWalking({
+    required String routeId,
+    required int routeVersion,
+  }) => _start(routeId, routeVersion, trackWalking: true);
+
+  Future<RouteCaptureStatus> _start(
+    String routeId,
+    int routeVersion, {
+    required bool trackWalking,
   }) async {
     if (!supported) return RouteCaptureStatus.unsupported;
     if (_unconfirmedStop != null || _stopping != null) {
@@ -156,7 +167,10 @@ class RouteObservationSource {
     _lastSequence = 0;
     _clockEpoch = null;
     try {
-      final value = await _invoke('start', current.args(current.startRequest));
+      final value = await _invoke('start', {
+        ...current.args(current.startRequest),
+        if (trackWalking) 'trackWalking': true,
+      });
       if (_current != current) return RouteCaptureStatus.paused;
       if (value['status'] == 'running' && !_matches(value, current)) {
         await stop();

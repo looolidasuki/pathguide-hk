@@ -11,6 +11,28 @@ import UIKit
 import XCTest
 
 class RunnerTests: XCTestCase {
+  func testMallStillnessRequiresContinuousFreshDataAtCameraExposure() {
+    var window = MallStillnessWindow()
+    func sample(_ time: Double, acceleration: Double = 0, rotation: Double = 0) {
+      window.add(time: time, accelerationSquared: acceleration, rotationSquared: rotation)
+    }
+    for i in 0...15 { sample(Double(i) / 10) }
+    XCTAssertNil(window.stationarySample(at: 1.4))
+    XCTAssertEqual(window.stationarySample(at: 1.54), 1.5)
+    XCTAssertNil(window.stationarySample(at: 1.9))
+    sample(1.6, rotation: 0.5)
+    XCTAssertEqual(window.stationarySample(at: 1.55), 1.5)
+    XCTAssertNil(window.stationarySample(at: 1.6))
+    for i in 17...33 { sample(Double(i) / 10) }
+    XCTAssertEqual(window.stationarySample(at: 3.3), 3.3)
+    sample(4)
+    XCTAssertNil(window.stationarySample(at: 4))
+    for i in 41...56 { sample(Double(i) / 10) }
+    sample(5.7, acceleration: 0.1)
+    sample(5.6)
+    XCTAssertNil(window.stationarySample(at: 5.7))
+  }
+
   func testSceneControlAndJpegStayResponsiveWhileRecognitionIsBlocked() throws {
     let entered = expectation(description: "recognition blocked"), unblock = DispatchSemaphore(value: 0)
     let plugin = VisionPlugin(messenger: NavigationTestMessenger(), cameraAuthorizationStatus: { .authorized },

@@ -147,7 +147,12 @@ void main() {
       expect(speaker.utterances, ['Exit A']);
       await tap('重讀上一段');
       expect(speaker.utterances, ['Exit A', 'Exit A']);
+      final findWords = find.widgetWithText(FilledButton, '找字詞');
+      expect(tester.getSize(findWords).height, greaterThanOrEqualTo(60));
+      await tester.tap(findWords);
+      await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextFormField), '告示');
+      await tester.tap(find.widgetWithText(FilledButton, '搜尋'));
       await tester.pumpAndSettle();
       expect(find.text('Exit A'), findsNothing);
       await tester.ensureVisible(find.text('菜單查價'));
@@ -162,7 +167,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.widgetWithText(ListTile, '告示'), findsOneWidget);
       reader.document = null;
-      await tester.ensureVisible(find.byKey(const ValueKey('capture-menu')));
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('capture-menu')),
+        -150,
+        scrollable: find.byType(Scrollable).first,
+      );
       await tester.pumpAndSettle();
       await read(tester);
       expect(find.text('告示'), findsNothing);

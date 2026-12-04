@@ -81,7 +81,8 @@ final class RouteLandmarkPlugin: NSObject, FlutterPlugin {
               "inputSha"] as? String
           else { throw RouteLandmarkError.invalid }
           let a = try RouteLandmarkAnalyzer.analyze(
-            jpeg: jpeg.data, width: w, height: h, cancelled: { job.isCancelled },
+            jpeg: jpeg.data, width: w, height: h,
+            includeText: args["includeText"] as? Bool ?? true, cancelled: { job.isCancelled },
             publish: job.publish)
           response["feature"] = FlutterStandardTypedData(bytes: a.feature)
           response["featureSha"] = SHA256.hash(data: a.feature).map { String(format: "%02x", $0) }
@@ -99,12 +100,8 @@ final class RouteLandmarkPlugin: NSObject, FlutterPlugin {
             SHA256.hash(data: query.data).map({ String(format: "%02x", $0) }).joined() == base[
               "inputSha"] as? String
           else { throw RouteLandmarkError.invalid }
-          var distances: [Double] = []
-          for reference in references {
-            if job.isCancelled { throw RouteLandmarkError.cancelled }
-            distances.append(Double(try RouteLandmarkAnalyzer.distance(query.data, reference.data)))
-          }
-          response["distances"] = distances
+          response["distances"] = try RouteLandmarkAnalyzer.distances(
+            query.data, references: references.map { $0.data }, cancelled: { job.isCancelled })
         }
         response["status"] = job.isCancelled ? "cancelled" : "ok"
       } catch { response["status"] = job.isCancelled ? "cancelled" : "invalid" }

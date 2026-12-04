@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pathguide/navigation/navigation_models.dart';
 import 'package:pathguide/navigation/navigation_services.dart';
 import 'package:pathguide/outdoor_routes/outdoor_recording_page.dart';
+import 'package:pathguide/outdoor_routes/outdoor_recording_map.dart';
 import 'package:pathguide/outdoor_routes/outdoor_replay_page.dart';
 import 'package:pathguide/outdoor_routes/outdoor_route_list.dart';
 import 'package:pathguide/outdoor_routes/outdoor_route_store.dart';
@@ -98,6 +99,36 @@ class TestStore implements OutdoorRouteStore {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+// Replace the native view only at the binary messenger boundary.
+List<Map> captureRecordingMap() {
+  final messenger =
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  final changes = <Map>[];
+  messenger.setMockMethodCallHandler(SystemChannels.platform_views, (
+    call,
+  ) async {
+    if (call.method == 'create') {
+      final args = call.arguments as Map;
+      expect(args['viewType'], OutdoorRecordingMap.viewType);
+      final channel = MethodChannel(
+        '${OutdoorRecordingMap.viewType}/${args['id']}',
+      );
+      messenger.setMockMethodCallHandler(channel, (update) async {
+        expect(update.method, 'update');
+        changes.add(update.arguments as Map);
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    }
+    return null;
+  });
+  addTearDown(
+    () =>
+        messenger.setMockMethodCallHandler(SystemChannels.platform_views, null),
+  );
+  return changes;
+}
+
 void main() {
   testWidgets(
     'iPhone navigation entry keeps My routes, indoor recording and outdoor recording',
@@ -154,7 +185,7 @@ void main() {
   );
 
   testWidgets(
-    '15-second VoiceOver flow reports two marks, undo, focus and save retry',
+    '15-second VoiceOver flow reports inline marks, undo and save retry',
     (t) async {
       t.view.devicePixelRatio = 1;
       t.view.physicalSize = const Size(430, 932);
@@ -167,14 +198,13 @@ void main() {
       addTearDown(t.platformDispatcher.clearAccessibilityFeaturesTestValue);
       final semantics = t.ensureSemantics();
 
-      final announcements = <String>[], eventTypes = <String>[];
+      final announcements = <String>[];
       final messenger =
           TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
       messenger.setMockDecodedMessageHandler(SystemChannels.accessibility, (
         message,
       ) async {
         if (message is Map) {
-          eventTypes.add(message['type'] as String);
           if (message['type'] == 'announce') {
             announcements.add((message['data'] as Map)['message'] as String);
           }
@@ -247,7 +277,6 @@ void main() {
       location.events.add(fix(0, 0, 0, speed: null));
       await t.pump();
       expect(announcements, contains('GPS 定位已確認，錄製中。'));
-      await tap('加路標');
       final afterOpen = announcements.length;
       seconds = 10;
       await t.pump(const Duration(seconds: 10));
@@ -257,24 +286,18 @@ void main() {
       await t.pump(const Duration(seconds: 5));
       await tap('台階');
       expect(announcements, containsAllInOrder(['已加路標，左前方。', '已加路標，台階。']));
-      await tap('返回錄路');
-      expect(find.text('累計距離 0 米'), findsOneWidget);
-      expect(find.text('錄製時間 0 分 15 秒'), findsOneWidget);
-      expect(find.text('軌跡點 1'), findsOneWidget);
-      expect(find.text('路標 2'), findsOneWidget);
-      expect(find.text('速度暫未能確定'), findsOneWidget);
-      final markButton = t.widget<FilledButton>(
-        find.widgetWithText(FilledButton, '加路標'),
-      );
-      expect(markButton.focusNode?.hasFocus, isTrue);
-      expect(eventTypes, contains('focus'));
-
-      await tap('加路標');
-      await tap('撤銷上個路標');
+      expect(find.bySemanticsLabel(RegExp('累計距離 0 米')), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('錄製時間 0 分 15 秒')), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('軌跡點 1')), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('路標 2')), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('速度暫未能確定')), findsOneWidget);
+      expect(find.text('加路標'), findsNothing);
+      expect(find.text('左前方').hitTestable(), findsOneWidget);
+      expect(find.bySemanticsLabel('撤銷上個路標'), findsOneWidget);
+      await tap('撤銷');
       expect(announcements.last, '已撤銷上個路標，台階。');
-      await tap('返回錄路');
-      expect(find.text('路標 1'), findsOneWidget);
-      expect(find.text('累計距離 0 米'), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('路標 1')), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('累計距離 0 米')), findsOneWidget);
       await tap('結束並保存');
       expect(location.stops, 1);
       expect(find.textContaining('起點一個軌跡點'), findsOneWidget);
@@ -324,7 +347,7 @@ void main() {
       await t.pump();
       seconds = 14;
       await t.pump(const Duration(seconds: 9));
-      expect(find.text('錄製時間 0 分 5 秒'), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('錄製時間 0 分 5 秒')), findsOneWidget);
       expect(location.stops, 1);
       await t.tap(find.text('繼續'));
       await t.pump();
@@ -332,7 +355,7 @@ void main() {
       seconds = 15;
       location.events.add(fix(15, 50, 0));
       await t.pump();
-      expect(find.text('軌跡點 2'), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('軌跡點 2')), findsOneWidget);
       t.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
       await t.pump();
       expect(location.stops, 2);
@@ -343,17 +366,117 @@ void main() {
       expect(find.textContaining('等緊新鮮'), findsOneWidget);
       location.events.add(fix(15, 50, 0));
       await t.pump();
-      expect(find.text('軌跡點 2'), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('軌跡點 2')), findsOneWidget);
       seconds = 17;
       location.events.add(fix(17, 150, 0));
       await t.pump();
-      expect(find.text('累計距離 0 米'), findsOneWidget);
-      expect(find.text('軌跡點 3'), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('累計距離 0 米')), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('軌跡點 3')), findsOneWidget);
       await t.pumpWidget(const SizedBox());
       await t.pump();
       expect(location.awake.last, isFalse);
     },
   );
+  testWidgets(
+    'large text keeps map visible and landmark controls reachable on a small phone',
+    (t) async {
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(320, 568);
+      addTearDown(t.view.reset);
+      final location = TestLocation();
+      addTearDown(location.events.close);
+      await t.pumpWidget(
+        MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: const TextScaler.linear(2)),
+            child: child!,
+          ),
+          home: OutdoorRecordingPage(
+            settings: AppSettings.memory(),
+            location: location,
+            speaker: NullSpeaker(),
+            clock: () => elapsed(1),
+            wallClock: () => at(1),
+          ),
+        ),
+      );
+      await t.pump();
+      location.events.add(fix(1, 0, 0));
+      await t.pump();
+      final mapBounds = t.getRect(find.byType(OutdoorRecordingMap));
+      expect(mapBounds.height, greaterThan(150));
+      final mark = find.text('向右繞過');
+      await t.ensureVisible(mark);
+      await t.pumpAndSettle();
+      await t.tap(mark);
+      await t.pumpAndSettle();
+      expect(find.text('已加路標，向右繞過。'), findsOneWidget);
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'iPhone map follows trusted fixes, inline marks and recording gaps',
+    (t) async {
+      final changes = captureRecordingMap();
+      final location = TestLocation();
+      addTearDown(location.events.close);
+      var seconds = 0;
+      await t.pumpWidget(
+        MaterialApp(
+          home: OutdoorRecordingPage(
+            settings: AppSettings.memory(),
+            location: location,
+            speaker: NullSpeaker(),
+            clock: () => elapsed(seconds),
+            wallClock: () => at(seconds),
+          ),
+        ),
+      );
+      await t.pump();
+      Future<void> go(int time, int east, {double accuracy = 4}) async {
+        seconds = time;
+        location.events.add(fix(time, east, 0, accuracy: accuracy));
+        await t.pumpAndSettle();
+      }
+
+      await go(0, 0, accuracy: 48);
+      expect(find.byType(UiKitView), findsNothing);
+      expect(find.bySemanticsLabel('地圖，目前位置未能確認。'), findsOneWidget);
+      await go(1, 0);
+      expect(find.byType(UiKitView), findsOneWidget);
+      expect(changes.single['position']['accuracy'], 4);
+      expect(changes.single['segments'], hasLength(1));
+      await go(2, 1);
+      expect(changes.last['position']['longitude'], metres(1, 0).longitude);
+      expect(changes.last.containsKey('segments'), isFalse);
+      final unchanged = changes.length;
+      await t.pump(const Duration(seconds: 1));
+      expect(changes.length, unchanged);
+      await t.tap(find.text('台階'));
+      await t.pumpAndSettle();
+      expect(changes.last['marks'].single['label'], '台階');
+      await t.tap(find.text('撤銷'));
+      await t.pumpAndSettle();
+      expect(changes.last['marks'], isEmpty);
+      await go(3, 100, accuracy: 35);
+      expect(changes.last, {'position': null});
+      expect(find.bySemanticsLabel('地圖，目前位置未能確認。'), findsOneWidget);
+      await t.tap(find.text('台階'));
+      await t.pumpAndSettle();
+      expect(find.textContaining('未能標記位置'), findsOneWidget);
+      await go(4, 100);
+      expect(changes.last['segments'], hasLength(2));
+      await t.tap(find.text('暫停'));
+      await t.pumpAndSettle();
+      expect(changes.last, {'position': null});
+      expect(find.byType(UiKitView), findsOneWidget);
+      expect(location.starts, 1);
+    },
+    variant: TargetPlatformVariant({TargetPlatform.iOS}),
+  );
+
   for (final authorized in [true, false]) {
     testWidgets(
       'recorded replay camera and fresh repeat (authorized: $authorized)',
@@ -584,6 +707,7 @@ void main() {
       t.view.devicePixelRatio = 1;
       t.view.physicalSize = const Size(430, 932);
       addTearDown(t.view.reset);
+      captureRecordingMap();
       final wave = syntheticNoteWav();
       final methods = <String>[];
       final messenger =
@@ -633,7 +757,6 @@ void main() {
       await tap('Open recorder');
       location.events.add(fix(0, 0, 0, speed: null));
       await t.pump();
-      await tap('加路標');
       await tap('文字');
       await t.enterText(find.byType(TextField), '台階旁有欄杆');
       await tap('加文字路標');
@@ -644,10 +767,9 @@ void main() {
       await tap('停止錄音');
       expect(methods, contains('finish'));
       await tap('套用錄音');
-      await tap('返回錄路');
-      expect(find.text('路標 2'), findsOneWidget);
-      expect(find.text('軌跡點 1'), findsOneWidget);
-      expect(find.text('累計距離 0 米'), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('路標 2')), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('軌跡點 1')), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('累計距離 0 米')), findsOneWidget);
       await tap('結束並保存');
       await t.enterText(find.byType(TextField), '備註路線');
       await tap('保存路線');

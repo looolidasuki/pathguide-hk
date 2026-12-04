@@ -26,6 +26,7 @@ class DeviceRouteKeyVault implements RouteKeyVault {
   DeviceRouteKeyVault.learning() : _key = 'pathguide.route_learning.aes.v1';
   DeviceRouteKeyVault.outdoor() : _key = 'pathguide.outdoor_routes.aes.v1';
   DeviceRouteKeyVault.feedback() : _key = 'pathguide.feedback.aes.v1';
+  DeviceRouteKeyVault.mall() : _key = 'pathguide.mall_routes.aes.v1';
   final String _key;
   Future<void> deleteProbeKey() async {
     if (_key != _probeKey) throw StateError('Not a probe vault');
@@ -93,11 +94,13 @@ class EncryptedRouteStore {
     this.limits,
     this._hook,
     this._files,
+    this._mall,
   ) : _actor = _actors.putIfAbsent(directory.path, _RouteActor.new);
   static final Map<String, _RouteActor> _actors = {};
   final Directory directory;
   final RouteKeyVault _vault;
   final RouteFilePolicy? _files;
+  final bool _mall;
   final RouteStoreLimits limits;
   final Future<void> Function(String)? _hook;
   final _RouteActor _actor;
@@ -111,14 +114,16 @@ class EncryptedRouteStore {
     RouteKeyVault? vault,
     RouteFilePolicy? filePolicy,
     bool outdoor = false,
+    bool mall = false,
     RouteStoreLimits? limits,
     Future<void> Function(String)? checkpoint,
   }) async {
     try {
+      if (outdoor && mall) throw ArgumentError('Conflicting route stores');
       final policy =
           filePolicy ??
           (root == null && Platform.isIOS
-              ? await RouteFilePolicy.open(outdoor: outdoor)
+              ? await RouteFilePolicy.open(outdoor: outdoor, mall: mall)
               : null);
       final base =
           root ??
@@ -128,18 +133,27 @@ class EncryptedRouteStore {
       final dir =
           policy?.directory ??
           await Directory(
-            '${base.path}/${outdoor ? 'outdoor_routes_v1' : 'route_memory_v1'}',
+            '${base.path}/${mall
+                ? 'mall_routes_v1'
+                : outdoor
+                ? 'outdoor_routes_v1'
+                : 'route_memory_v1'}',
           ).create(recursive: true);
       return EncryptedRouteStore._(
         Directory(await dir.resolveSymbolicLinks()),
         vault ??
-            (outdoor ? DeviceRouteKeyVault.outdoor() : DeviceRouteKeyVault()),
+            (mall
+                ? DeviceRouteKeyVault.mall()
+                : outdoor
+                ? DeviceRouteKeyVault.outdoor()
+                : DeviceRouteKeyVault()),
         limits ??
             (outdoor
                 ? const RouteStoreLimits(documentBytes: 512 * 1024)
                 : const RouteStoreLimits()),
         checkpoint,
         policy,
+        mall,
       );
     } catch (_) {
       throw const RouteStoreFailure(RouteProblem.io);
@@ -329,7 +343,8 @@ class EncryptedRouteStore {
     if (!await _catalogFile.exists()) return _empty();
     final cat = await _unseal(_catalogFile, key, 'catalog');
     try {
-      if (cat['schema'] != 1 || cat['owner'] != 'device-local') {
+      if ((cat['schema'] != 1 && !(_mall && cat['schema'] == 2)) ||
+          cat['owner'] != 'device-local') {
         throw const RouteStoreFailure(RouteProblem.incompatible);
       }
       for (final id in (cat['deleted'] as Map).keys) {
@@ -350,6 +365,17 @@ class EncryptedRouteStore {
           if (v[p] != null && !(v['versions'] as Map).containsKey('${v[p]}')) {
             throw const FormatException();
           }
+        }
+        final passages = v['mallPassageStatus'];
+        if (passages != null &&
+            (passages is! Map ||
+                passages.entries.any(
+                  (e) =>
+                      e.key is! String ||
+                      !RouteDocument.validId(e.key as String) ||
+                      e.value is! bool,
+                ))) {
+          throw const FormatException();
         }
         for (final info in (v['versions'] as Map).entries) {
           if (int.parse(info.key as String) <= 0 ||
@@ -424,13 +450,13 @@ class EncryptedRouteStore {
     Map<String, dynamic> cat,
     SecretKey key, {
     RouteWriteToken? token,
-    bool deletion = false,
+    bool maintenance = false,
   }) async {
     final bytes = await _seal(cat, key, 'catalog');
     if (bytes.length > 2 * 1024 * 1024) {
       throw const RouteStoreFailure(RouteProblem.capacity);
     }
-    await _budget(bytes.length, maintenance: deletion);
+    await _budget(bytes.length, maintenance: maintenance);
     final temp = File('${directory.path}/${_random()}.tmp');
     await _writeFile(temp, bytes);
     await _step('beforeCatalogCommit');
@@ -570,6 +596,86 @@ class EncryptedRouteStore {
     final selected = version ?? entry['active'] ?? entry['draft'];
     return _read(id, selected as int, entry, key);
   });
+
+  /// Read geometry, media and current passage closures from the same commit.
+  Future<
+    ({
+      RouteSnapshot snapshot,
+      int revision,
+      Map<String, bool> passages,
+      Map<String, Uint8List> media,
+    })
+  >
+  readActiveMall(String id) => _locked((key) async {
+    final cat = await _catalog(key);
+    final entry = cat['routes'][id] as Map?;
+    final version = entry?['active'];
+    if (entry == null || version is! int) {
+      throw const RouteStoreFailure(RouteProblem.notFound);
+    }
+    final media = <String, Uint8List>{};
+    final snapshot = await _read(id, version, entry, key, into: media);
+    final map = snapshot.document.mall;
+    if (map == null || !snapshot.document.compatible) {
+      throw const RouteStoreFailure(RouteProblem.incompatible);
+    }
+    final passages = Map<String, bool>.from(
+      entry['mallPassageStatus'] as Map? ?? {},
+    );
+    if (passages.keys.any((id) => !map.segments.containsKey(id))) {
+      throw const RouteStoreFailure(RouteProblem.corrupt);
+    }
+    return (
+      snapshot: snapshot,
+      revision: entry['revision'] as int,
+      passages: passages,
+      media: media,
+    );
+  });
+
+  /// A closure is current operational state. Its small catalog transaction
+  /// also works when all recording-version slots are occupied.
+  Future<void> setMallPassageStatus(
+    String id,
+    String segmentId, {
+    required int version,
+    required int expectedRevision,
+    required bool blocked,
+  }) {
+    final token = capture(id);
+    return _locked((key) async {
+      _guard(token);
+      final cat = await _catalog(key);
+      final entry = cat['routes'][id] as Map?;
+      if (entry == null) throw const RouteStoreFailure(RouteProblem.notFound);
+      if (entry['active'] != version) {
+        throw const RouteStoreFailure(RouteProblem.conflict);
+      }
+      final snapshot = await _read(id, version, entry, key);
+      final edge = snapshot.document.mall?.segments[segmentId];
+      if (edge == null) throw const RouteStoreFailure(RouteProblem.invalid);
+      final overrides = Map<String, bool>.from(
+        entry['mallPassageStatus'] as Map? ?? {},
+      );
+      if ((overrides[segmentId] ?? edge.blocked) == blocked) return;
+      // Independent closure reports can merge on unchanged geometry. Reopening
+      // requires a current revision and an explicit on-site confirmation.
+      if (entry['revision'] != expectedRevision && !blocked) {
+        throw const RouteStoreFailure(RouteProblem.conflict);
+      }
+      if (edge.blocked == blocked) {
+        overrides.remove(segmentId);
+      } else {
+        overrides[segmentId] = blocked;
+      }
+      if (!_mall) throw const RouteStoreFailure(RouteProblem.incompatible);
+      // Older readers must not ignore a newly recorded closure on downgrade.
+      cat['schema'] = 2;
+      entry['mallPassageStatus'] = overrides;
+      entry['revision'] = (entry['revision'] as int) + 1;
+      await _commit(cat, key, token: token, maintenance: true);
+    });
+  }
 
   Map<String, ({int bytes, int? width, int? height})> _references(
     RouteDocument document,
@@ -883,7 +989,7 @@ class EncryptedRouteStore {
       await beforeDelete?.call();
       cat['routes'].remove(id);
       cat['deleted'][id] = true;
-      await _commit(cat, key, deletion: true);
+      await _commit(cat, key, maintenance: true);
       try {
         await _step('beforeDeleteCleanup');
         await _removeDir(id);
@@ -940,7 +1046,7 @@ class EncryptedRouteStore {
         changed = true;
       }
     }
-    if (changed) await _commit(cat, key, deletion: true);
+    if (changed) await _commit(cat, key, maintenance: true);
   });
 
   /// Explicit maintenance only. Never deletes a referenced corrupt revision.
