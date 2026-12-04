@@ -19,6 +19,7 @@ import '../navigation/navigation_page.dart';
 import '../navigation/navigation_hub_page.dart';
 import '../outdoor_routes/outdoor_recording_page.dart';
 import '../route_memory/route_journey_page.dart';
+import '../route_memory/route_platform_profile.dart';
 import '../indoor/graph_replay_page.dart';
 import '../depth/depth_page.dart';
 import '../route_memory/route_memory_contract.dart';
@@ -141,7 +142,8 @@ class _AppShellState extends State<AppShell> {
   );
 
   bool get _outdoorTracksSupported =>
-      !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.iOS || RoutePlatform.isAndroid);
 
   Future<void> _openOutdoorRecorder() async {
     final message = await Navigator.of(context).push<String>(

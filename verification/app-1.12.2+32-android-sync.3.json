@@ -1,0 +1,46 @@
+{
+  "date": "2026-12-04",
+  "appVersion": "1.12.2+32",
+  "tag": "v1.12.2+32-android-sync.3",
+  "type": "android-feature",
+  "previousCheckpoint": {
+    "tag": "v1.12.2+32-android-sync.2",
+    "appVersion": "1.12.2+32"
+  },
+  "feature": "Port F26 outdoor route recording/replay + offline track map and schema-10 same-floor mall shop navigation to Android",
+  "change": {
+    "outdoorRoutes": {
+      "NavigationPlugin.kt": "separated readyForLocation (FusedLocationProviderClient without requiring Google Maps/Places API key) from ready; startLocation(recordedTrack: true) requests ACCESS_FINE_LOCATION if needed, uses minDistance=0f / 1000ms continuous updates, and emits sampledAtMillis plus API-26+ speed and speedAccuracy",
+      "outdoor_recording_map.dart": "added offline CustomPaint track/accuracy/mark canvas (_AndroidTrackMapPainter) for Android without requiring a Google Maps API key, keeping UiKitView on iOS and preserving Semantics",
+      "outdoor_replay_page.dart": "enabled live recognition camera on Android (_cameraSupported includes RoutePlatform.isAndroid)"
+    },
+    "mallShopNavigation": {
+      "AndroidManifest.xml": "added android.permission.ACTIVITY_RECOGNITION for hardware step counter on Android 10+",
+      "MallStillnessWindow.kt": "pure-Kotlin port of iOS MallStillnessWindow (same 0.04G accel, 0.1 rad/s gyro, 1.5s continuous quiet, 0.3s max gap on elapsedRealtimeNanos host clock)",
+      "RouteCameraPlugin.kt": "implemented RouteWalkingSamples using Sensor.TYPE_STEP_COUNTER, TYPE_LINEAR_ACCELERATION and TYPE_GYROSCOPE when start(trackWalking: true) is called; attaches walkingStatus, walkingSteps and stationaryHostSeconds to keyframe headers",
+      "RouteLandmarkPlugin.kt": "honours includeText=false to skip ML Kit OCR during non-OCR mall replay frames",
+      "mall_widgets.dart": "MallPreview now uses cross-platform routeCameraPreview() instead of hardcoded UiKitView"
+    },
+    "entryGate": "app_shell.dart _outdoorTracksSupported now includes RoutePlatform.isAndroid, exposing outdoor route recording/list and mall shop navigation on Android while keeping default host tests isolated"
+  },
+  "tests": {
+    "newFlutter": "app/test/outdoor_and_mall_android_test.dart (4 tests)",
+    "newJvm": "app/android/app/src/test/kotlin/hk/pathguide/pathguide/MallStillnessWindowTest.kt (2 tests)",
+    "flutterAnalyze": "No issues found",
+    "flutterTestsPassed": 710,
+    "flutterTestsSkipped": 7,
+    "androidJvmTestsPassed": 10,
+    "pythonTestsPassed": 511,
+    "pythonTestsSkipped": 1,
+    "overlayScriptCheck": "142 items ready",
+    "androidDebugApkBuilt": true,
+    "debugApkSha256": "1ac116d37dd8837b8c0727345b99796ec51354eae5feb99528c40d4df21618be",
+    "debugApkBytes": 293501737,
+    "deviceInstalled": false,
+    "androidManualTestRun": false
+  },
+  "notVerified": [
+    "No Android device connected during this build; outdoor GPS recording/replay, offline map canvas, mall recording/walking step counter/stillness detection, and TalkBack await hardware verification.",
+    "Android mall landmark matching uses mediapipe-mobilenet-v3-small-embedder-v1 (provisional thresholds, not interoperable with iPhone Vision feature prints) and requires real-mall threshold calibration."
+  ]
+}

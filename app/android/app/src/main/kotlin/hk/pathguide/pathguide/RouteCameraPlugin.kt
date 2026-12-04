@@ -7,7 +7,12 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Matrix
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.hardware.camera2.CameraCharacteristics
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -71,6 +76,7 @@ class RouteCameraPlugin(private val context: Context) :
         private const val EVENTS = "hk.pathguide/route_camera/events"
         private const val PREVIEW = "hk.pathguide/route_camera/preview"
         private const val REQ_CAMERA = 7302
+        private const val REQ_ACTIVITY = 7303
         const val SOURCE = "camerax-back"
         const val PROFILE = "route-camera-engineering-v1"
         const val CLOCK_MAPPING = "android-elapsed-realtime"
@@ -87,6 +93,7 @@ class RouteCameraPlugin(private val context: Context) :
         val generation: Int,
         val routeId: String,
         val routeVersion: Int,
+        val trackWalking: Boolean = false,
         val epoch: String = UUID.randomUUID().toString(),
     )
 
@@ -163,6 +170,7 @@ class RouteCameraPlugin(private val context: Context) :
     private var preview: PreviewView? = null
     private var previewUseCase: Preview? = null
     private var analysisUseCase: ImageAnalysis? = null
+    private var walking: RouteWalkingSamples? = null
 
     // ------------------------------------------------------------ 註冊
 
@@ -340,6 +348,11 @@ class RouteCameraPlugin(private val context: Context) :
             h["capturedHostSeconds"] = captured
             h["nativeNowHostSeconds"] = now
             h["ageMs"] = (now - captured) * 1000
+            walking?.let { w ->
+                h["walkingStatus"] = w.status()
+                w.steps(captured)?.let { h["walkingSteps"] = it }
+                w.stationarySample(captured)?.let { h["stationaryHostSeconds"] = it }
+            }
         }
         return h
     }
@@ -359,6 +372,7 @@ class RouteCameraPlugin(private val context: Context) :
         val generation = (args["generation"] as? Number)?.toInt() ?: 0
         val route = args["routeId"] as? String
         val version = (args["routeVersion"] as? Number)?.toInt() ?: 0
+        val trackWalking = args["trackWalking"] == true
         if (id.isNullOrEmpty() || session.isNullOrEmpty() || generation <= 0 || route.isNullOrEmpty() || version <= 0) {
             result.success(ids("bad_args"))
             return
@@ -375,7 +389,7 @@ class RouteCameraPlugin(private val context: Context) :
         pending = null
         unbind()
         mailbox.invalidate()
-        val next = Ctx(id, session, generation, route, version)
+        val next = Ctx(id, session, generation, route, version, trackWalking)
         ctx = next
         previousCapture?.second?.success(ids("cancelled"))
         publish("starting")
@@ -414,6 +428,11 @@ class RouteCameraPlugin(private val context: Context) :
         permissions: Array<out String>,
         grantResults: IntArray,
     ): Boolean {
+        if (requestCode == REQ_ACTIVITY) {
+            val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
+            walking?.onPermissionResult(granted)
+            return true
+        }
         if (requestCode != REQ_CAMERA) return false
         val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
         val onGranted = permissionStart
@@ -466,6 +485,8 @@ class RouteCameraPlugin(private val context: Context) :
                 analysisUseCase = analysis
                 preview?.let { previewUc.surfaceProvider = it.surfaceProvider }
                 mailbox.activate(next)
+                walking?.stop()
+                walking = if (next.trackWalking) RouteWalkingSamples(context, activity).also { it.start() } else null
                 TaskWakeLock.set(activity?.window, "route_camera", true)
                 publish("running")
                 result.success(ids("running"))
@@ -479,6 +500,8 @@ class RouteCameraPlugin(private val context: Context) :
     }
 
     private fun unbind() {
+        walking?.stop()
+        walking = null
         val p = previewUseCase
         val a = analysisUseCase
         previewUseCase = null
@@ -625,5 +648,146 @@ class RouteCameraPlugin(private val context: Context) :
                 override fun dispose() = detachPreview(view)
             }
         }
+    }
+
+    /**
+     * 商場導航步行與靜止訊號（對應 iOS `RouteWalkingSamples`）。
+     *
+     * 使用與 CameraX 相同的 `elapsedRealtimeNanos / 1e9` 時鐘基準：
+     * - `TYPE_STEP_COUNTER` 提供相對工作階段起點的累計步數（Android 10+ 需 `ACTIVITY_RECOGNITION`）；
+     * - `TYPE_LINEAR_ACCELERATION`（換算為 G）＋ `TYPE_GYROSCOPE` 驅動 [MallStillnessWindow]。
+     */
+    private class RouteWalkingSamples(
+        private val context: Context,
+        private val activity: Activity?,
+    ) : SensorEventListener {
+        private data class StepSample(val time: Double, val steps: Int)
+
+        private val sensors = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+        private val stepSensor = sensors?.getDefaultSensor(Sensor.TYPE_STEP_COUNTER)
+        private val accelSensor = sensors?.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION)
+        private val gyroSensor = sensors?.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
+        private val stillness = MallStillnessWindow()
+        private val started = SystemClock.elapsedRealtimeNanos() / 1e9
+        private val samples = ArrayDeque<StepSample>()
+        private var baselineSteps: Float? = null
+        private var lastAccelGSq = 0.0
+        private var lastGyroSq = 0.0
+        private var hasAccel = false
+        private var hasGyro = false
+        private var active = false
+        private var permissionDenied = false
+        private var permissionRequested = false
+
+        private fun needsActivityPermission(): Boolean =
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+
+        private fun hasActivityPermission(): Boolean =
+            !needsActivityPermission() ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.ACTIVITY_RECOGNITION) ==
+                PackageManager.PERMISSION_GRANTED
+
+        fun start() {
+            active = true
+            val mgr = sensors ?: return
+            if (stepSensor == null) return
+            if (!hasActivityPermission()) {
+                val act = activity
+                if (act != null && !permissionRequested) {
+                    permissionRequested = true
+                    act.requestPermissions(arrayOf(Manifest.permission.ACTIVITY_RECOGNITION), REQ_ACTIVITY)
+                }
+                return
+            }
+            registerSensors(mgr)
+        }
+
+        fun onPermissionResult(granted: Boolean) {
+            if (!active) return
+            if (granted) {
+                permissionDenied = false
+                sensors?.let { registerSensors(it) }
+            } else {
+                permissionDenied = true
+            }
+        }
+
+        private fun registerSensors(mgr: SensorManager) {
+            stepSensor?.let { mgr.registerListener(this, it, SensorManager.SENSOR_DELAY_UI) }
+            accelSensor?.let { mgr.registerListener(this, it, 100_000) }
+            gyroSensor?.let { mgr.registerListener(this, it, 100_000) }
+        }
+
+        @Synchronized
+        fun status(): String {
+            if (stepSensor == null) return "unavailable"
+            if (hasActivityPermission()) return "available"
+            return if (permissionDenied) "denied" else "pending"
+        }
+
+        @Synchronized
+        fun steps(atCapturedSeconds: Double): Int? {
+            if (status() != "available" || atCapturedSeconds < started) return null
+            val sample = samples.lastOrNull { it.time <= atCapturedSeconds }
+            if (sample != null) {
+                return if (atCapturedSeconds - sample.time <= 4.0) sample.steps else null
+            }
+            return if (samples.isEmpty() && atCapturedSeconds - started <= 4.0) 0 else null
+        }
+
+        @Synchronized
+        fun stationarySample(atCapturedSeconds: Double): Double? =
+            if (status() == "available") stillness.stationarySample(atCapturedSeconds) else null
+
+        @Synchronized
+        fun stop() {
+            active = false
+            sensors?.unregisterListener(this)
+            stillness.clear()
+            samples.clear()
+            baselineSteps = null
+            hasAccel = false
+            hasGyro = false
+        }
+
+        @Synchronized
+        override fun onSensorChanged(event: SensorEvent) {
+            if (!active) return
+            val time = event.timestamp / 1e9
+            if (!time.isFinite() || time < started) return
+            when (event.sensor.type) {
+                Sensor.TYPE_STEP_COUNTER -> {
+                    val raw = event.values.firstOrNull() ?: return
+                    val base = baselineSteps ?: raw.also { baselineSteps = it }
+                    val steps = (raw - base).roundToInt().coerceAtLeast(0)
+                    val last = samples.lastOrNull()
+                    if (last != null && (time <= last.time || steps < last.steps)) return
+                    samples.addLast(StepSample(time, steps))
+                    while (samples.size > 16) samples.removeFirst()
+                }
+                Sensor.TYPE_LINEAR_ACCELERATION -> {
+                    val ax = event.values[0] / MallStillnessWindow.GRAVITY_MPS2
+                    val ay = event.values[1] / MallStillnessWindow.GRAVITY_MPS2
+                    val az = event.values[2] / MallStillnessWindow.GRAVITY_MPS2
+                    lastAccelGSq = ax * ax + ay * ay + az * az
+                    hasAccel = true
+                    if (hasGyro || gyroSensor == null) {
+                        stillness.add(time, lastAccelGSq, if (hasGyro) lastGyroSq else 0.0)
+                    }
+                }
+                Sensor.TYPE_GYROSCOPE -> {
+                    val rx = event.values[0].toDouble()
+                    val ry = event.values[1].toDouble()
+                    val rz = event.values[2].toDouble()
+                    lastGyroSq = rx * rx + ry * ry + rz * rz
+                    hasGyro = true
+                    if (hasAccel || accelSensor == null) {
+                        stillness.add(time, if (hasAccel) lastAccelGSq else 0.0, lastGyroSq)
+                    }
+                }
+            }
+        }
+
+        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
     }
 }

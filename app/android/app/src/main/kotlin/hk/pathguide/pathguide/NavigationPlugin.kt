@@ -5,6 +5,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.pm.PackageManager
 import android.location.Geocoder
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -44,6 +45,8 @@ class NavigationPlugin : FlutterPlugin, ActivityAware, PluginRegistry.RequestPer
   private var searching: MethodChannel.Result? = null
   private var searchGeneration = 0
   private var tracking = false
+  private var recordedTracking = false
+  private var awaitingTrackAuthorization = false
   private val handler = Handler(Looper.getMainLooper())
   private val maps = mutableSetOf<NavigationMapView>()
   private var lastPosition: LatLng? = null
@@ -52,14 +55,31 @@ class NavigationPlugin : FlutterPlugin, ActivityAware, PluginRegistry.RequestPer
     override fun onLocationResult(result: LocationResult) {
       val fix = result.lastLocation ?: return
       val age = (SystemClock.elapsedRealtimeNanos() - fix.elapsedRealtimeNanos).coerceAtLeast(0) / 1e9
-      val value = mutableMapOf<String, Any>("coordinate" to mapOf("latitude" to fix.latitude, "longitude" to fix.longitude), "accuracy" to fix.accuracy.toDouble(), "ageSeconds" to age)
+      val value = mutableMapOf<String, Any>(
+        "coordinate" to mapOf("latitude" to fix.latitude, "longitude" to fix.longitude),
+        "accuracy" to fix.accuracy.toDouble(),
+        "ageSeconds" to age,
+        "sampledAtMillis" to fix.time,
+      )
       if (fix.hasBearing() && fix.hasSpeed() && fix.speed > 0.8) value["course"] = fix.bearing.toDouble()
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+        fix.hasSpeed() && fix.speed >= 0f &&
+        fix.hasSpeedAccuracy() && fix.speedAccuracyMetersPerSecond >= 0f
+      ) {
+        value["speed"] = fix.speed.toDouble()
+        value["speedAccuracy"] = fix.speedAccuracyMetersPerSecond.toDouble()
+      }
       if (fixReply != null && age <= 10 && fix.accuracy <= 25 && fine()) finishFix(value)
-      if (tracking) sink?.success(value)
+      if (tracking && !awaitingTrackAuthorization && fine()) sink?.success(value)
       lastPosition = LatLng(fix.latitude, fix.longitude)
       maps.forEach { it.position(lastPosition!!) }
     }
-    override fun onLocationAvailability(value: LocationAvailability) { if (!value.isLocationAvailable && tracking) sink?.error("location_poor", "定位暫時不足。", null) }
+    override fun onLocationAvailability(value: LocationAvailability) {
+      if (!value.isLocationAvailable && tracking) {
+        val code = if (!fine()) "location_denied" else "location_poor"
+        sink?.error(code, "定位暫時不足。", null)
+      }
+    }
   }
   override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
     context = binding.applicationContext
@@ -75,10 +95,17 @@ class NavigationPlugin : FlutterPlugin, ActivityAware, PluginRegistry.RequestPer
   }
   private fun configured(): Boolean = key().isNotBlank() && GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context) == ConnectionResult.SUCCESS
   private fun key(): String = context.packageManager.getApplicationInfo(context.packageName, PackageManager.GET_META_DATA).metaData?.getString("com.google.android.geo.API_KEY") ?: ""
-  private fun ready(result: MethodChannel.Result): Boolean {
-    if (GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context) != ConnectionResult.SUCCESS) { result.error("unsupported", "此手機沒有可用的 Google Play 服務，導航暫不可用。", null); return false }
-    if (key().isBlank()) { result.error("not_configured", "Google 地圖及搜尋尚未設定。", null); return false }
+  private fun readyForLocation(result: MethodChannel.Result): Boolean {
+    if (GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context) != ConnectionResult.SUCCESS) {
+      result.error("unsupported", "此手機沒有可用的 Google Play 服務，定位暫不可用。", null)
+      return false
+    }
     if (client == null) client = LocationServices.getFusedLocationProviderClient(context)
+    return true
+  }
+  private fun ready(result: MethodChannel.Result): Boolean {
+    if (!readyForLocation(result)) return false
+    if (key().isBlank()) { result.error("not_configured", "Google 地圖及搜尋尚未設定。", null); return false }
     if (places == null) { if (!Places.isInitialized()) Places.initializeWithNewPlacesApiEnabled(context, key(), Locale.TRADITIONAL_CHINESE); places = Places.createClient(context) }
     return true
   }
@@ -116,8 +143,23 @@ class NavigationPlugin : FlutterPlugin, ActivityAware, PluginRegistry.RequestPer
         }
       }
       "startLocation" -> {
-        if (!ready(result)) return
-        if (!fine()) { result.error("location_denied", "請為領路通開啟精確定位。", null); return }
+        val recorded = call.argument<Boolean>("recordedTrack") == true
+        if (!(if (recorded) readyForLocation(result) else ready(result))) return
+        if (!fine()) {
+          if (recorded) {
+            val a = activity
+            if (a == null) { result.error("location_denied", "請為領路通開啟精確定位。", null); return }
+            recordedTracking = true
+            tracking = true
+            awaitingTrackAuthorization = true
+            ActivityCompat.requestPermissions(a, arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), 871)
+            result.success(null)
+            return
+          }
+          result.error("location_denied", "請為領路通開啟精確定位。", null); return
+        }
+        recordedTracking = recorded
+        awaitingTrackAuthorization = false
         tracking = true; requestFix(); result.success(null)
       }
       "address" -> {
@@ -141,7 +183,13 @@ class NavigationPlugin : FlutterPlugin, ActivityAware, PluginRegistry.RequestPer
   @Suppress("MissingPermission")
   private fun requestFix() {
     if (!fine()) { finishFix(null, "請開啟精確定位。"); return }
-    val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 2000).setMinUpdateIntervalMillis(1000).setMinUpdateDistanceMeters(2f).build()
+    val interval = if (recordedTracking) 1000L else 2000L
+    val minInterval = if (recordedTracking) 500L else 1000L
+    val minDistance = if (recordedTracking) 0f else 2f
+    val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, interval)
+      .setMinUpdateIntervalMillis(minInterval)
+      .setMinUpdateDistanceMeters(minDistance)
+      .build()
     client?.requestLocationUpdates(request, callback, Looper.getMainLooper())?.addOnFailureListener { finishFix(null, "未能定位，請檢查系統定位設定。"); if (tracking) sink?.error("location_poor", "定位暫時不可用。", null) }
   }
   private fun finishFix(value: Map<String, Any>?, failure: String? = null) {
@@ -150,10 +198,20 @@ class NavigationPlugin : FlutterPlugin, ActivityAware, PluginRegistry.RequestPer
     if (value != null) result?.success(value) else result?.error("location_poor", failure ?: "定位暫時不足。", null)
   }
   private fun awake(enabled: Boolean) { TaskWakeLock.set(activity?.window, "navigation", enabled) }
-  private fun stop() { tracking = false; finishFix(null, "定位已停止。"); awake(false) }
+  private fun stop() { tracking = false; recordedTracking = false; awaitingTrackAuthorization = false; finishFix(null, "定位已停止。"); awake(false) }
   private fun cancelSearch() { searchGeneration++; val old = searching; searching = null; old?.error("cancelled", "搜尋已取消。", null) }
   override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray): Boolean {
     if (requestCode != 871) return false
+    if (awaitingTrackAuthorization) {
+      awaitingTrackAuthorization = false
+      if (tracking && fine()) {
+        requestFix()
+      } else if (tracking) {
+        tracking = false
+        recordedTracking = false
+        sink?.error("location_denied", "定位權限已變更，請重新開啟精確定位後繼續。", null)
+      }
+    }
     if (fixReply != null) { if (fine()) requestFix() else finishFix(null, "請在設定開啟使用期間的精確定位。") }; return true
   }
   override fun onListen(arguments: Any?, events: EventChannel.EventSink) { sink = events }

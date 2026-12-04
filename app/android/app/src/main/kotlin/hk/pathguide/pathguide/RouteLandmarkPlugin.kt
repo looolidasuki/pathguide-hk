@@ -165,9 +165,15 @@ class RouteLandmarkPlugin(private val context: Context) : FlutterPlugin {
             checkCancelled(id)
             val feature = envelope(embedding)
             if (feature.size > MAX_FEATURE) throw LandmarkError("invalid")
+            // 商場連續比對在非 OCR 週期會傳 includeText=false，跳過 ML Kit OCR 以節省延遲。
+            val includeText = args["includeText"] != false
             // OCR 失敗時仍保留視覺特徵，樓層改由人手確認（與 iOS 相同）。
-            val text = runCatching { recognizeText(bitmap) }.getOrElse {
-                Log.w(TAG, "OCR failed; keeping visual feature", it)
+            val text = if (includeText) {
+                runCatching { recognizeText(bitmap) }.getOrElse {
+                    Log.w(TAG, "OCR failed; keeping visual feature", it)
+                    emptyList()
+                }
+            } else {
                 emptyList()
             }
             checkCancelled(id)

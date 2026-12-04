@@ -48,7 +48,7 @@
 [CmdletBinding()]
 param(
     [switch]$Check,
-    [string]$SourceRef = 'v1.12.2+32-android-sync.2'
+    [string]$SourceRef = 'v1.12.2+32-android-sync.3'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -144,6 +144,9 @@ $overlayFiles = @(
     'app/test/route_note_audio_android_test.dart',
     'app/test/route_learning_android_test.dart',
     'app/test/feedback_android_test.dart',
+    'app/android/app/src/main/kotlin/hk/pathguide/pathguide/MallStillnessWindow.kt',
+    'app/android/app/src/test/kotlin/hk/pathguide/pathguide/MallStillnessWindowTest.kt',
+    'app/test/outdoor_and_mall_android_test.dart',
     'app/android/app/src/test/resources/camera_preprocess/cases.txt',
     'app/android/app/src/test/resources/camera_preprocess/down_r0.expected_f32le',
     'app/android/app/src/test/resources/camera_preprocess/down_r0.raw_rgb',
@@ -2247,6 +2250,93 @@ Patch-Overlay 'app/lib/feedback/feedback_store.dart' 'feedback_store.dart: 2026-
     '    return FeedbackStore._(',
     '      local ?? policy!.directory,'
 ) -join $LF)
+
+# ================================================================ 18. 2026-12-04 Android 戶外實錄（F26）與商場搵舖（schema 10）
+#
+# 上游 1.12.2+32 至 f9663bb 的戶外實錄與商場同層搵舖原限 iOS：
+# - NavigationPlugin.kt：支援 recordedTrack 連續定位（免 Maps Key）、sampledAtMillis、speed／speedAccuracy
+# - OutdoorRecordingMap：Android 離線 CustomPaint 軌跡＋精度圈＋路標畫布
+# - OutdoorReplayPage / AppShell / MallPreview：開放 Android 入口、即時辨識與跨平台相機預覽
+# - AndroidManifest + RouteCameraPlugin + MallStillnessWindow：步行步數與 1.5s 靜止偵測
+# - RouteLandmarkPlugin：支援 includeText=false 跳過非必要 OCR
+
+Patch-Overlay 'app/android/app/src/main/AndroidManifest.xml' 'AndroidManifest: ACTIVITY_RECOGNITION 權限' `
+    'android.permission.ACTIVITY_RECOGNITION' `
+    '    <uses-permission android:name="android.permission.RECORD_AUDIO" />' `
+    (@(
+    '    <uses-permission android:name="android.permission.RECORD_AUDIO" />',
+    '    <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />'
+) -join $LF)
+
+Patch-Overlay 'app/lib/ui/app_shell.dart' 'app_shell.dart: 2026-12-04 Android 開放戶外實錄與商場搵舖 1' `
+    'import ''../route_memory/route_platform_profile.dart'';' `
+    'import ''../route_memory/route_journey_page.dart'';' `
+    (@(
+    'import ''../route_memory/route_journey_page.dart'';',
+    'import ''../route_memory/route_platform_profile.dart'';'
+) -join $LF)
+
+Patch-Overlay 'app/lib/ui/app_shell.dart' 'app_shell.dart: 2026-12-04 Android 開放戶外實錄與商場搵舖 2' `
+    'defaultTargetPlatform == TargetPlatform.iOS || RoutePlatform.isAndroid' `
+    (@(
+    '  bool get _outdoorTracksSupported =>',
+    '      !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;'
+) -join $LF) `
+    (@(
+    '  bool get _outdoorTracksSupported =>',
+    '      !kIsWeb &&',
+    '      (defaultTargetPlatform == TargetPlatform.iOS || RoutePlatform.isAndroid);'
+) -join $LF)
+
+Patch-Overlay 'app/lib/outdoor_routes/outdoor_replay_page.dart' 'outdoor_replay_page.dart: 2026-12-04 Android 重行相機支援 1' `
+    'import ''../route_memory/route_platform_profile.dart'';' `
+    'import ''../route_memory/route_audio_note_dialog.dart'';' `
+    (@(
+    'import ''../route_memory/route_audio_note_dialog.dart'';',
+    'import ''../route_memory/route_platform_profile.dart'';'
+) -join $LF)
+
+Patch-Overlay 'app/lib/outdoor_routes/outdoor_replay_page.dart' 'outdoor_replay_page.dart: 2026-12-04 Android 重行相機支援 2' `
+    'RoutePlatform.isAndroid' `
+    (@(
+    '  bool get _cameraSupported =>',
+    '      widget.visionFactory != null ||',
+    '      (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS);'
+) -join $LF) `
+    (@(
+    '  bool get _cameraSupported =>',
+    '      widget.visionFactory != null ||',
+    '      (!kIsWeb &&',
+    '          (defaultTargetPlatform == TargetPlatform.iOS ||',
+    '              RoutePlatform.isAndroid));'
+) -join $LF)
+
+Patch-Overlay 'app/lib/outdoor_routes/outdoor_recording_map.dart' 'outdoor_recording_map.dart: 2026-12-04 Android 離線軌跡畫布' `
+    'android-outdoor-recording-map' `
+    '            : const SizedBox.expand(),' `
+    '            : const SizedBox.expand(),'
+
+Patch-Overlay 'app/lib/mall/mall_widgets.dart' 'mall_widgets.dart: 2026-12-04 跨平台 RouteCameraPreview 1' `
+    'import ''../route_memory/route_camera_preview.dart'';' `
+    'import ''../route_memory/route_observation_source.dart'';' `
+    (@(
+    'import ''../route_memory/route_camera_preview.dart'';',
+    'import ''../route_memory/route_observation_source.dart'';'
+) -join $LF)
+
+Patch-Overlay 'app/lib/mall/mall_widgets.dart' 'mall_widgets.dart: 2026-12-04 跨平台 RouteCameraPreview 2' `
+    'routeCameraPreview()' `
+    (@(
+    '      child:',
+    '          builder?.call(context) ??',
+    '          const UiKitView(viewType: ''hk.pathguide/route_camera/preview''),'
+) -join $LF) `
+    '      child: builder?.call(context) ?? routeCameraPreview(),'
+
+Patch-Overlay 'app/android/app/src/main/kotlin/hk/pathguide/pathguide/NavigationPlugin.kt' 'NavigationPlugin.kt: 2026-12-04 戶外實錄連續定位與取樣時間' `
+    '"sampledAtMillis" to fix.time' `
+    '"ageSeconds" to age)' `
+    '"ageSeconds" to age, "sampledAtMillis" to fix.time)'
 
 # ================================================================ 結果
 Write-Host ''

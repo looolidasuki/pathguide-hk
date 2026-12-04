@@ -23,6 +23,7 @@ import '../vision/vision_source.dart';
 import '../navigation/navigation_models.dart';
 import '../navigation/navigation_services.dart';
 import '../route_memory/route_audio_note_dialog.dart';
+import '../route_memory/route_platform_profile.dart';
 import '../route_memory/route_package.dart';
 import '../settings/app_settings.dart';
 import '../tts/announcer.dart';
@@ -90,7 +91,9 @@ class _OutdoorReplayPageState extends OutdoorRoutePageState<OutdoorReplayPage> {
 
   bool get _cameraSupported =>
       widget.visionFactory != null ||
-      (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS);
+      (!kIsWeb &&
+          (defaultTargetPlatform == TargetPlatform.iOS ||
+              RoutePlatform.isAndroid));
   bool get _sceneSupported =>
       _cameraSupported &&
       const bool.fromEnvironment('SCENE_DESCRIPTION_ENABLED');

@@ -52,6 +52,9 @@ OVERLAY_FILES = [
     APP / "test/speech_latency_test.dart",
     APP / "test/daily_detection_threshold_test.dart",
     APP / "test/feedback_android_test.dart",
+    ANDROID / "kotlin/hk/pathguide/pathguide/MallStillnessWindow.kt",
+    APP / "android/app/src/test/kotlin/hk/pathguide/pathguide/MallStillnessWindowTest.kt",
+    APP / "test/outdoor_and_mall_android_test.dart",
 ]
 
 # (档案, 说明, 该出现的「已套用」标记)
@@ -180,6 +183,41 @@ PATCH_MARKERS = [
         ANDROID / "kotlin/hk/pathguide/pathguide/MenuPlugin.kt",
         "Android 菜單插件支援回饋選相 pickFeedbackPhoto",
         '"pickFeedbackPhoto" -> pickFeedbackPhoto(result)',
+    ),
+    (
+        ANDROID / "AndroidManifest.xml",
+        "manifest 步行計步權限 ACTIVITY_RECOGNITION",
+        "android.permission.ACTIVITY_RECOGNITION",
+    ),
+    (
+        ANDROID / "kotlin/hk/pathguide/pathguide/NavigationPlugin.kt",
+        "Android 定位插件輸出戶外實錄取樣時間與速度欄位",
+        '"sampledAtMillis" to fix.time',
+    ),
+    (
+        ANDROID / "kotlin/hk/pathguide/pathguide/RouteCameraPlugin.kt",
+        "Android 錄路相機接入商場步行與靜止感測",
+        "RouteWalkingSamples",
+    ),
+    (
+        ANDROID / "kotlin/hk/pathguide/pathguide/RouteLandmarkPlugin.kt",
+        "Android 路標插件支援 includeText=false 跳過非必要 OCR",
+        'val includeText = args["includeText"] != false',
+    ),
+    (
+        APP / "lib/ui/app_shell.dart",
+        "Android 開放戶外實錄與商場搵舖入口",
+        "defaultTargetPlatform == TargetPlatform.iOS || RoutePlatform.isAndroid",
+    ),
+    (
+        APP / "lib/outdoor_routes/outdoor_recording_map.dart",
+        "Android 戶外錄路離線即時軌跡畫布",
+        "android-outdoor-recording-map",
+    ),
+    (
+        APP / "lib/mall/mall_widgets.dart",
+        "商場預覽改用跨平台 routeCameraPreview",
+        "routeCameraPreview()",
     ),
 ]
 

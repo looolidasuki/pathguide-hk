@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../route_memory/route_camera_preview.dart';
 import '../route_memory/route_observation_source.dart';
 import '../settings/app_settings.dart';
 import 'mall_map.dart';
@@ -54,9 +55,7 @@ class MallPreview extends StatelessWidget {
   Widget build(BuildContext context) => ExcludeSemantics(
     child: SizedBox(
       height: 170,
-      child:
-          builder?.call(context) ??
-          const UiKitView(viewType: 'hk.pathguide/route_camera/preview'),
+      child: builder?.call(context) ?? routeCameraPreview(),
     ),
   );
 }
