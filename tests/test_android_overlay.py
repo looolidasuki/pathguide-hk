@@ -51,6 +51,7 @@ OVERLAY_FILES = [
     APP / "lib/tts/speech_latency.dart",
     APP / "test/speech_latency_test.dart",
     APP / "test/daily_detection_threshold_test.dart",
+    APP / "test/feedback_android_test.dart",
 ]
 
 # (档案, 说明, 该出现的「已套用」标记)
@@ -169,6 +170,16 @@ PATCH_MARKERS = [
         APP / "test/menu_ui_test.dart",
         "菜單測試廠商名三分支",
         "線上語音的廠商名：iOS=Apple",
+    ),
+    (
+        APP / "lib/feedback/feedback_store.dart",
+        "Android 本機回饋改放 App 私有目錄 feedback_v1（不走 iOS route_storage 通道）",
+        "androidSupportDirectory ?? getApplicationSupportDirectory",
+    ),
+    (
+        ANDROID / "kotlin/hk/pathguide/pathguide/MenuPlugin.kt",
+        "Android 菜單插件支援回饋選相 pickFeedbackPhoto",
+        '"pickFeedbackPhoto" -> pickFeedbackPhoto(result)',
     ),
 ]
 

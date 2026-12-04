@@ -48,7 +48,7 @@
 [CmdletBinding()]
 param(
     [switch]$Check,
-    [string]$SourceRef = 'v1.12.1+31-android-sync.9'
+    [string]$SourceRef = 'v1.12.2+32-android-sync.1'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -143,6 +143,7 @@ $overlayFiles = @(
     'app/android/app/src/test/kotlin/hk/pathguide/pathguide/RouteNoteWavTest.kt',
     'app/test/route_note_audio_android_test.dart',
     'app/test/route_learning_android_test.dart',
+    'app/test/feedback_android_test.dart',
     'app/android/app/src/test/resources/camera_preprocess/cases.txt',
     'app/android/app/src/test/resources/camera_preprocess/down_r0.expected_f32le',
     'app/android/app/src/test/resources/camera_preprocess/down_r0.raw_rgb',
@@ -1413,6 +1414,7 @@ Patch-Overlay 'app/lib/route_memory/route_package.dart' 'route_package.dart: 錄
     (@(
     '      RegExp(r''^[A-Za-z0-9_-]{1,80}$'').hasMatch(id);',
     '  bool get compatible =>',
+    '      source == RouteContentSource.outdoor ||',
     '      compatibleRevisions(source, featureRevision, preprocessRevision);',
     '',
     '  /// Captured routes replay only with this platform''s landmark descriptor',
@@ -1430,15 +1432,18 @@ Patch-Overlay 'app/lib/route_memory/route_package.dart' 'route_package.dart: 錄
 ) -join $LF) `
     (@(
     '      RegExp(r''^[A-Za-z0-9_-]{1,80}$'').hasMatch(id);',
-    '  bool get compatible => source == RouteContentSource.synthetic',
-    '      ? featureRevision == ''p0-synthetic-v1'' &&',
-    '            preprocessRevision == ''none-synthetic''',
-    '      : featureRevision == ''vision-featureprint-v1'' &&',
-    '            preprocessRevision == ''upright-jpeg-v1'';'
+    '  bool get compatible =>',
+    '      source == RouteContentSource.outdoor ||',
+    '      (source == RouteContentSource.synthetic',
+    '          ? featureRevision == ''p0-synthetic-v1'' &&',
+    '                preprocessRevision == ''none-synthetic''',
+    '          : featureRevision == ''vision-featureprint-v1'' &&',
+    '                preprocessRevision == ''upright-jpeg-v1'');'
 ) -join $LF) `
     (@(
     '      RegExp(r''^[A-Za-z0-9_-]{1,80}$'').hasMatch(id);',
     '  bool get compatible =>',
+    '      source == RouteContentSource.outdoor ||',
     '      compatibleRevisions(source, featureRevision, preprocessRevision);',
     '',
     '  /// Captured routes replay only with this platform''s landmark descriptor',
@@ -1720,14 +1725,19 @@ Patch-Overlay 'app/lib/ui/demo_page.dart' 'demo_page.dart: 2026-11-23 Android �
 Patch-Overlay 'app/lib/ui/demo_page.dart' 'demo_page.dart: 2026-11-23 Android 播報延遲量度 3' `
     (@(
     '      onPlaybackEvent: (event) {',
+    '        _feedback.playback(event);',
     '        if (event == TtsPlaybackEvent.started &&',
     '            _voice.owner == SpeechChannel.environment) {',
     '          _latency.started();',
     '        }'
 ) -join $LF) `
-    '      onPlaybackEvent: (event) {' `
     (@(
     '      onPlaybackEvent: (event) {',
+    '        _feedback.playback(event);'
+) -join $LF) `
+    (@(
+    '      onPlaybackEvent: (event) {',
+    '        _feedback.playback(event);',
     '        if (event == TtsPlaybackEvent.started &&',
     '            _voice.owner == SpeechChannel.environment) {',
     '          _latency.started();',
@@ -1838,12 +1848,14 @@ Patch-Overlay 'app/lib/ui/demo_page.dart' 'demo_page.dart: 2026-11-23 日常辨�
     '    );',
     '    if (_announcer.enabled &&',
     '        !_announcer.isSpeaking &&',
+    '        widget.settings.objectSpeech &&',
     '        _announcer.onFrame(detections) != null) {'
 ) -join $LF) `
     (@(
     '        _pendingStatusAnnouncement == null;',
     '    if (_announcer.enabled &&',
     '        !_announcer.isSpeaking &&',
+    '        widget.settings.objectSpeech &&',
     '        _announcer.onFrame(frame.detections) != null) {'
 ) -join $LF) `
     (@(
@@ -1855,7 +1867,42 @@ Patch-Overlay 'app/lib/ui/demo_page.dart' 'demo_page.dart: 2026-11-23 日常辨�
     '    );',
     '    if (_announcer.enabled &&',
     '        !_announcer.isSpeaking &&',
+    '        widget.settings.objectSpeech &&',
     '        _announcer.onFrame(detections) != null) {'
+) -join $LF)
+
+Patch-Overlay 'app/lib/ui/demo_page.dart' 'demo_page.dart: 2026-11-23 日常辨識行人門檻 0.80 3b（feedback 摘要）' `
+    (@(
+    '      _feedback.event(''detection'', {',
+    '        ''summary'': resultSummary(',
+    '          dailyDetections(',
+    '            frame.detections,',
+    '            developerControls: widget.developerControls,',
+    '            speakThreshold: widget.settings.speakThreshold,',
+    '          ),',
+    '          minScore: widget.settings.speakThreshold,',
+    '        ),',
+    '      });'
+) -join $LF) `
+    (@(
+    '      _feedback.event(''detection'', {',
+    '        ''summary'': resultSummary(',
+    '          frame.detections,',
+    '          minScore: widget.settings.speakThreshold,',
+    '        ),',
+    '      });'
+) -join $LF) `
+    (@(
+    '      _feedback.event(''detection'', {',
+    '        ''summary'': resultSummary(',
+    '          dailyDetections(',
+    '            frame.detections,',
+    '            developerControls: widget.developerControls,',
+    '            speakThreshold: widget.settings.speakThreshold,',
+    '          ),',
+    '          minScore: widget.settings.speakThreshold,',
+    '        ),',
+    '      });'
 ) -join $LF)
 
 Patch-Overlay 'app/lib/ui/demo_page.dart' 'demo_page.dart: 2026-11-23 日常辨識行人門檻 0.80 4' `
@@ -2140,6 +2187,65 @@ Patch-Overlay 'app/lib/route_memory/route_library_screen.dart' 'route_library_sc
     (@(
     '          await EncryptedRouteStore.open(),',
     '          openLearningStore: RouteLearningStore.platformOpener,'
+) -join $LF)
+
+# ================================================================ 17. 2026-12-04 Android 本機回饋（feedback_v1＋選相）
+#
+# 上游 1.12.2+32 新增 FeedbackStore 與 MenuPlugin.pickFeedbackPhoto，設定頁未按平台限制。
+# Android 沒有 iOS 的 route_storage 通道，故 FeedbackStore.open 在 Android 改放 App 私有目錄
+# feedback_v1（allowBackup=false，與路線庫／學習庫一致）；MenuPlugin.kt 補 pickFeedbackPhoto。
+
+Patch-Overlay 'app/lib/feedback/feedback_store.dart' 'feedback_store.dart: 2026-12-04 Android feedback_v1 1' `
+    'import ''../route_memory/route_platform_profile.dart'';' `
+    (@(
+    'import ''package:cryptography/cryptography.dart'';',
+    '',
+    'import ''../route_memory/encrypted_route_store.dart'';',
+    'import ''../route_memory/route_file_policy.dart'';'
+) -join $LF) `
+    (@(
+    'import ''package:cryptography/cryptography.dart'';',
+    'import ''package:flutter/foundation.dart'';',
+    'import ''package:path_provider/path_provider.dart'';',
+    '',
+    'import ''../route_memory/encrypted_route_store.dart'';',
+    'import ''../route_memory/route_file_policy.dart'';',
+    'import ''../route_memory/route_platform_profile.dart'';'
+) -join $LF)
+
+Patch-Overlay 'app/lib/feedback/feedback_store.dart' 'feedback_store.dart: 2026-12-04 Android feedback_v1 2' `
+    'androidSupportDirectory ?? getApplicationSupportDirectory' `
+    (@(
+    '  static Future<FeedbackStore> open({',
+    '    Directory? root,',
+    '    RouteKeyVault? vault,',
+    '  }) async {',
+    '    final policy = root == null',
+    '        ? await RouteFilePolicy.open(feedback: true)',
+    '        : null;',
+    '    return FeedbackStore._(',
+    '      root ?? policy!.directory,'
+) -join $LF) `
+    (@(
+    '  static Future<FeedbackStore> open({',
+    '    Directory? root,',
+    '    RouteKeyVault? vault,',
+    '    @visibleForTesting Future<Directory> Function()? androidSupportDirectory,',
+    '  }) async {',
+    '    // iOS：原生 route_storage 通道負責檔案保護及備份排除。',
+    '    // Android：沒有 route_storage 通道，與路線庫／學習庫相同放在 App 私有',
+    '    // 目錄 feedback_v1（allowBackup=false，資料擷取規則排除雲端備份）。',
+    '    final androidRoot = root == null && RoutePlatform.isAndroid',
+    '        ? await Directory(',
+    '            ''${(await (androidSupportDirectory ?? getApplicationSupportDirectory)()).path}/feedback_v1'',',
+    '          ).create(recursive: true)',
+    '        : null;',
+    '    final local = root ?? androidRoot;',
+    '    final policy = local == null',
+    '        ? await RouteFilePolicy.open(feedback: true)',
+    '        : null;',
+    '    return FeedbackStore._(',
+    '      local ?? policy!.directory,'
 ) -join $LF)
 
 # ================================================================ 結果

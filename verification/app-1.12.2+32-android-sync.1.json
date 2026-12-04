@@ -1,0 +1,51 @@
+{
+  "date": "2026-12-04",
+  "appVersion": "1.12.2+32",
+  "tag": "v1.12.2+32-android-sync.1",
+  "type": "upstream-sync",
+  "previousCheckpoint": {
+    "tag": "v1.12.1+31-android-sync.9",
+    "appVersion": "1.12.1+31"
+  },
+  "change": {
+    "upstreamSnapshot": "actiondarr/pathguide feature/cross-platform-navigation @ 978a83b (tag v1.12.2+32 @ d1863cd + iPhone install receipt 978a83b)",
+    "method": "git apply -3 of upstream diff cd4f255..978a83b (49 files, 5 commits: outdoor route recording/replay, indoor replay checkpoint guidance + corridor-closed pause, prompt settings, local feedback trace/drafts, scene trial renewal, and 1.12.2+32 iPhone install receipt)",
+    "conflictsResolved": {
+      "app/lib/route_memory/route_package.dart": "combined upstream outdoor route compatibility (source == RouteContentSource.outdoor) with this repository's platform-aware compatibleRevisions()",
+      "app/lib/ui/demo_page.dart": "kept both _feedback.playback(event) and SpeechLatencyProbe; kept objectSpeech setting check while announcing dailyDetections(detections) with pedestrian 0.80 floor; applied dailyDetections to feedback detection summary as well",
+      "docs/BACKEND-DESIGN.zh-HK.md": "kept Android landmark/storage descriptions and S0-S7 Android status while merging upstream outdoor schema 9, local feedback drafts, and scene renewal notes",
+      "docs/FRONTEND-DESIGN.zh-HK.md": "updated iPhone installed baseline to 1.12.2+32, merged outdoor recording/replay and local feedback sections, kept Android feature statuses and fork maintenance log"
+    },
+    "androidWorkAddedInThisSync": [
+      "FeedbackStore.open(): on Android (RoutePlatform.isAndroid), stores encrypted feedback drafts in getApplicationSupportDirectory()/feedback_v1 (app-private, allowBackup=false, Keystore-backed pathguide.feedback.aes.v1) instead of calling the iOS-only hk.pathguide/route_storage channel",
+      "MenuPlugin.kt: implemented pickFeedbackPhoto on hk.pathguide/menu matching iOS MenuPlugin.swift contract (system image picker, EXIF orientation normalization, downscale max side 768, JPEG quality 65, <= 256 KiB, null on user cancel)",
+      "app/test/feedback_android_test.dart: verifies Android feedback_v1 opens, encrypts, and reopens without invoking hk.pathguide/route_storage"
+    ],
+    "overlayScript": "scripts/apply_android_overlay.ps1 updated for 1.12.2+32 anchors (route_package.dart, demo_page.dart) and extended with section 17 (feedback_store.dart + feedback_android_test.dart); SourceRef -> v1.12.2+32-android-sync.1; -Check reports 130 items ready; tests/test_android_overlay.py extended to 57 static checks"
+  },
+  "verification": {
+    "flutterAnalyze": "No issues found",
+    "flutterTestsPassed": 677,
+    "flutterTestsSkipped": 7,
+    "flutterTestsSkippedReason": "upstream scene-mode tests gated on SCENE_DESCRIPTION_ENABLED",
+    "androidJvmTestsPassed": 8,
+    "pythonTestsPassed": 501,
+    "pythonTestsSkipped": 1,
+    "androidDebugApkBuilt": true,
+    "debugApkSha256": "a4054f2c4f52bf9cbc6c2084e1725e7026edbc3b1369f8bab7722b8f7c9efa34",
+    "debugApkBytes": 266275315,
+    "deviceInstalled": false,
+    "iosBuildRun": false,
+    "androidManualTestRun": false
+  },
+  "androidParityAfterSync": {
+    "localFeedback": "FeedbackStore (feedback_v1 + Keystore) + MenuPlugin.pickFeedbackPhoto + RouteNoteAudioPlugin wired; not yet exercised on Android hardware",
+    "outdoorRouteRecordingAndReplay": "gated to iOS upstream (_outdoorTracksSupported); Android NavigationPlugin.kt still lacks recordedTrack, sampledAtMillis, speed, and speedAccuracy",
+    "indoorCheckpointGuidanceAndBlockedCorridor": "pure Dart UI/controller in route_journey_page / recorded_route_controller; available on Android, hardware replay not yet calibrated"
+  },
+  "knownLimitations": [
+    "No Android device connected during this sync (adb devices empty); feedback_v1 storage and pickFeedbackPhoto have unit/static/APK build verification only and await hardware verification.",
+    "Upstream private scene trial window (2026-12-02 03:17:29 HKT) has already expired as of 2026-12-04.",
+    "Outdoor GPS route recording/replay (F26 / schema 9) remains iOS-only."
+  ]
+}

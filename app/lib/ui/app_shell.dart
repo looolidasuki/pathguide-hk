@@ -1,8 +1,10 @@
 import '../l10n/app_language.dart';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 
 import '../settings/app_settings.dart';
+import '../feedback/feedback_page.dart';
 import 'app_theme.dart';
 import 'demo_page.dart';
 import 'task_home_page.dart';
@@ -14,6 +16,7 @@ import '../account/account_ui.dart';
 import '../menu/menu_page.dart';
 import '../navigation/navigation_page.dart';
 import '../navigation/navigation_hub_page.dart';
+import '../outdoor_routes/outdoor_recording_page.dart';
 import '../route_memory/route_journey_page.dart';
 import '../indoor/graph_replay_page.dart';
 import '../depth/depth_page.dart';
@@ -131,9 +134,25 @@ class _AppShellState extends State<AppShell> {
       builder: (_) => RouteJourneyPage(
         settings: widget.settings,
         initialRecording: recording,
+        showOutdoorRoutes: !recording && _outdoorTracksSupported,
       ),
     ),
   );
+
+  bool get _outdoorTracksSupported =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+
+  Future<void> _openOutdoorRecorder() async {
+    final message = await Navigator.of(context).push<String>(
+      MaterialPageRoute(
+        builder: (_) => OutdoorRecordingPage(settings: widget.settings),
+      ),
+    );
+    if (mounted && message != null) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
+    }
+  }
 
   void _openAccount() => setState(() => _accountVisible = true);
 
@@ -197,6 +216,7 @@ class _AppShellState extends State<AppShell> {
       onSearch: () => _select(AppSection.outdoor),
       onLibrary: () => _openRoutes(false),
       onRecord: () => _openRoutes(true),
+      onRecordOutdoor: _outdoorTracksSupported ? _openOutdoorRecorder : null,
       onBack: () => _select(AppSection.home),
     ),
     AppSection.outdoor => NavigationPage(
@@ -455,6 +475,32 @@ class _SettingsPageState extends State<SettingsPage> {
               const AppText('相機試驗、合成樣例及診斷工具；不提供室內導航。'),
               const SizedBox(height: 24),
             ],
+            SwitchListTile(
+              title: Text(
+                settings.language == AppLanguage.english
+                    ? 'Record feedback'
+                    : '記錄回饋',
+              ),
+              subtitle: Text(
+                settings.language == AppLanguage.english
+                    ? 'Keep a short local event history. Save a clip with one tap.'
+                    : '只喺本機短暫保留事件，可以一撳記低。',
+              ),
+              value: settings.feedbackEnabled,
+              onChanged: settings.setFeedbackEnabled,
+            ),
+            OutlinedButton(
+              onPressed: () => Navigator.of(context).push<void>(
+                MaterialPageRoute(
+                  builder: (_) => FeedbackPage(settings: settings),
+                ),
+              ),
+              child: Text(
+                settings.language == AppLanguage.english
+                    ? 'Saved feedback'
+                    : '待處理回饋',
+              ),
+            ),
             const _NativeSettingsSection(
               title: '私隱',
               children: <Widget>[

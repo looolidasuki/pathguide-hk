@@ -3,6 +3,9 @@ package hk.pathguide.pathguide
 import android.app.Activity
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
@@ -19,7 +22,11 @@ import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.common.PluginRegistry
+import java.io.ByteArrayOutputStream
 import java.io.File
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
  * 菜單 OCR 與菜單語音查詢的 **Android** 實作。
@@ -60,7 +67,13 @@ class MenuPlugin(private val activity: Activity) :
     companion object {
         private const val CHANNEL = "hk.pathguide/menu"
         private const val REQUEST_READ_MENU = 9401
+        private const val REQUEST_FEEDBACK_PHOTO = 9402
         private const val SPEECH_TIMEOUT_MS = 15_000L
+
+        /** 回饋附圖上限，與 iOS `MenuPlugin.swift` 相同：長邊 768、JPEG 0.65、≤ 256 KiB。 */
+        private const val FEEDBACK_MAX_SIDE = 768
+        private const val FEEDBACK_JPEG_QUALITY = 65
+        private const val FEEDBACK_MAX_BYTES = 256 * 1024
 
         /** 給 verification 與畫面顯示用；變更 OCR 引擎時要一起改。 */
         const val OCR_VERSION = "android-mlkit-text-recognition-chinese-16.0.1"
@@ -75,6 +88,9 @@ class MenuPlugin(private val activity: Activity) :
     /** 上游 1.12 起的「通用讀字」：Dart 傳 includeGeneral=true 時要另回 readingLines。 */
     private var readIncludeGeneral = false
     private var cameraOutput: File? = null
+
+    // ---- 回饋附圖（上游 1.12.2：主動選相，一次只有一個）----
+    private var photoReply: MethodChannel.Result? = null
 
     // ---- 語音查詢（一次只有一個）----
     private var speechReply: MethodChannel.Result? = null
@@ -107,6 +123,7 @@ class MenuPlugin(private val activity: Activity) :
         channel = null
         stopSpeech(cancelled = true)
         readReply = null
+        photoReply = null
         recognizerOptions.close()
     }
 
@@ -114,6 +131,7 @@ class MenuPlugin(private val activity: Activity) :
         when (call.method) {
             "readMenu" -> readMenu(call, result)
             "listenMenuQuery" -> listenMenuQuery(call, result)
+            "pickFeedbackPhoto" -> pickFeedbackPhoto(result)
             "finishMenuSpeech" -> {
                 // 只停「聽」，結果照常走 onResults。
                 recognizer?.stopListening()
@@ -121,6 +139,7 @@ class MenuPlugin(private val activity: Activity) :
             }
             "cancelMenu" -> {
                 cancelRead()
+                cancelPhoto()
                 stopSpeech(cancelled = true)
                 result.success(null)
             }
@@ -131,7 +150,7 @@ class MenuPlugin(private val activity: Activity) :
     // ------------------------------------------------------------------ 讀菜單
 
     private fun readMenu(call: MethodCall, result: MethodChannel.Result) {
-        if (readReply != null) {
+        if (readReply != null || photoReply != null) {
             result.error("busy", "請先完成或取消目前操作。", null)
             return
         }
@@ -178,8 +197,134 @@ class MenuPlugin(private val activity: Activity) :
         cameraOutput = null
     }
 
+    // ------------------------------------------------------------------ 回饋附圖
+
+    private fun pickFeedbackPhoto(result: MethodChannel.Result) {
+        if (readReply != null || photoReply != null) {
+            result.error("busy", "請先完成或取消目前操作。", null)
+            return
+        }
+        photoReply = result
+        val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
+            type = "image/*"
+            addCategory(Intent.CATEGORY_OPENABLE)
+        }
+        try {
+            activity.startActivityForResult(intent, REQUEST_FEEDBACK_PHOTO)
+        } catch (e: Exception) {
+            photoReply = null
+            result.error("no_app", "這台裝置沒有可用的相簿應用。", e.message)
+        }
+    }
+
+    private fun cancelPhoto() {
+        photoReply?.success(null)
+        photoReply = null
+    }
+
+    private fun onFeedbackPhoto(resultCode: Int, data: Intent?) {
+        val reply = photoReply ?: return
+        val uri = if (resultCode == Activity.RESULT_OK) data?.data else null
+        if (uri == null) {
+            photoReply = null
+            reply.success(null)
+            return
+        }
+        Thread {
+            val encoded = try {
+                encodeFeedbackPhoto(uri)
+            } catch (_: Exception) {
+                null
+            }
+            main.post {
+                if (photoReply !== reply) return@post
+                photoReply = null
+                if (encoded == null) {
+                    reply.error("image_failed", "未能準備附圖。", null)
+                } else {
+                    reply.success(encoded)
+                }
+            }
+        }.start()
+    }
+
+    private fun encodeFeedbackPhoto(uri: Uri): ByteArray? {
+        val resolver = activity.contentResolver
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+            ?: return null
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+
+        var sample = 1
+        while (max(bounds.outWidth / sample, bounds.outHeight / sample) > FEEDBACK_MAX_SIDE * 2) {
+            sample *= 2
+        }
+        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+        val decoded = resolver.openInputStream(uri)?.use {
+            BitmapFactory.decodeStream(it, null, opts)
+        } ?: return null
+
+        val orientation = try {
+            resolver.openInputStream(uri)?.use {
+                ExifInterface(it).getAttributeInt(
+                    ExifInterface.TAG_ORIENTATION,
+                    ExifInterface.ORIENTATION_NORMAL,
+                )
+            } ?: ExifInterface.ORIENTATION_NORMAL
+        } catch (_: Exception) {
+            ExifInterface.ORIENTATION_NORMAL
+        }
+        val upright = applyExifOrientation(decoded, orientation)
+
+        val longest = max(1, max(upright.width, upright.height)).toDouble()
+        val scale = min(1.0, FEEDBACK_MAX_SIDE.toDouble() / longest)
+        val targetW = max(1, (upright.width * scale).roundToInt())
+        val targetH = max(1, (upright.height * scale).roundToInt())
+        val scaled = if (targetW == upright.width && targetH == upright.height) {
+            upright
+        } else {
+            Bitmap.createScaledBitmap(upright, targetW, targetH, true).also {
+                if (it !== upright) upright.recycle()
+            }
+        }
+
+        val out = ByteArrayOutputStream()
+        val ok = scaled.compress(Bitmap.CompressFormat.JPEG, FEEDBACK_JPEG_QUALITY, out)
+        scaled.recycle()
+        if (!ok) return null
+        val bytes = out.toByteArray()
+        return if (bytes.isNotEmpty() && bytes.size <= FEEDBACK_MAX_BYTES) bytes else null
+    }
+
+    private fun applyExifOrientation(bitmap: Bitmap, orientation: Int): Bitmap {
+        val matrix = Matrix()
+        when (orientation) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+            ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+            ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.preScale(-1f, 1f)
+            ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.preScale(1f, -1f)
+            ExifInterface.ORIENTATION_TRANSPOSE -> {
+                matrix.postRotate(90f)
+                matrix.preScale(-1f, 1f)
+            }
+            ExifInterface.ORIENTATION_TRANSVERSE -> {
+                matrix.postRotate(270f)
+                matrix.preScale(-1f, 1f)
+            }
+            else -> return bitmap
+        }
+        val rotated = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+        if (rotated !== bitmap) bitmap.recycle()
+        return rotated
+    }
+
     /** 由 MainActivity 轉發。 */
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?): Boolean {
+        if (requestCode == REQUEST_FEEDBACK_PHOTO) {
+            onFeedbackPhoto(resultCode, data)
+            return true
+        }
         if (requestCode != REQUEST_READ_MENU) return false
         val reply = readReply
         if (reply == null) return true

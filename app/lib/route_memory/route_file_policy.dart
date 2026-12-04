@@ -13,9 +13,23 @@ class RouteFilePolicy {
   static Future<RouteFilePolicy> open({
     bool probe = false,
     bool learning = false,
+    bool outdoor = false,
+    bool feedback = false,
   }) async {
-    if (probe && learning) throw ArgumentError('Conflicting storage scope');
-    final scope = learning
+    if ([
+          probe,
+          learning,
+          outdoor,
+          feedback,
+        ].where((enabled) => enabled).length >
+        1) {
+      throw ArgumentError('Conflicting storage scope');
+    }
+    final scope = feedback
+        ? "feedback"
+        : outdoor
+        ? 'outdoor'
+        : learning
         ? 'learning'
         : probe
         ? 'probe'
