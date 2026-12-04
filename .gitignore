@@ -201,6 +201,7 @@ app/ios/Flutter/Firebase.local.xcconfig
 backend/node_modules/
 backend/*-debug.log
 backend/.firebase/
+backend/services/*/node_modules/
 
 backend/functions/node_modules/
 

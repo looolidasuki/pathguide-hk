@@ -1,7 +1,8 @@
 {
-  "name": "pathguide-phase3-rules",
+  "name": "pathguide-backend",
   "private": true,
   "scripts": {
+    "test:unit": "pnpm -r --filter ./services/* test",
     "test": "firebase emulators:exec --project demo-pathguide-phase3 --only firestore,storage \"node test/run.cjs\""
   },
   "devDependencies": {

@@ -2,9 +2,9 @@ const {test,before,beforeEach,after}=require('node:test');
 const assert=require('node:assert/strict');
 const {createHash}=require('node:crypto');
 if(!process.env.FIRESTORE_EMULATOR_HOST||!process.env.FIREBASE_STORAGE_EMULATOR_HOST) throw new Error('Emulators required; will not access production');
-const f=require('../functions');
+const f=require('../services/user-data');
 const {createRequire}=require('node:module');
-const functionRequire=createRequire(require.resolve('../functions'));
+const functionRequire=createRequire(require.resolve('../services/user-data'));
 const {getFirestore}=functionRequire('firebase-admin/firestore');
 const {getStorage}=functionRequire('firebase-admin/storage');
 const sharp=functionRequire('sharp');
@@ -16,14 +16,16 @@ let rules;
 const uid='photo-alice';
 const request=(data={},who=uid,age=0)=>({auth:{uid:who,token:{firebase:{sign_in_provider:'google.com'},auth_time:Math.floor(Date.now()/1000)-age}},data:{...data,expectedUid:who}});
 let image;
+const [stHost, stPort] = (process.env.FIREBASE_STORAGE_EMULATOR_HOST || '127.0.0.1:9199').split(':');
 before(async()=> {
   image=await sharp({create:{width:64,height:96,channels:3,background:{r:40,g:90,b:160}}}).jpeg().toBuffer();
-  rules=await initializeTestEnvironment({projectId:'demo-pathguide-phase3',storage:{host:'127.0.0.1',port:9199,rules:readFileSync('storage.rules','utf8')}});
+  rules=await initializeTestEnvironment({projectId:'demo-pathguide-phase3',storage:{host:stHost,port:Number(stPort),rules:readFileSync('storage.rules','utf8')}});
 });
 after(async()=>rules.cleanup());
 beforeEach(async()=> {
   await db.recursiveDelete(db.doc(`users/${uid}`));await db.doc(`account_deletions/${uid}`).delete();
   await bucket.deleteFiles({prefix:`unconfirmed_photos/${uid}/`});
+  await bucket.deleteFiles({prefix:`feedback_attachments/${uid}/`});
   await db.doc(`users/${uid}`).set({status:'active',schemaVersion:1});
 });
 function candidate(id='a'.repeat(32),epoch=1) {
@@ -92,4 +94,22 @@ test('progress contains only owner records; expired unreviewed object and record
   await f.expirePhotoCandidates.run({});
   assert.equal((await db.collection(`users/${uid}/photos`).get()).size,0);
   assert.equal((await bucket.getFiles({prefix:`unconfirmed_photos/${uid}/`}))[0].length,0);
+});
+test('account deletion cleans feedback records and attachments alongside photo objects', async () => {
+  await db.doc(`users/${uid}/feedback/${'d'.repeat(32)}`).set({
+    ownerUid: uid,
+    feedbackId: 'd'.repeat(32),
+    intakeStatus: 'received',
+    expiresAt: new Date(0),
+  });
+  await bucket.file(`feedback_attachments/${uid}/${'d'.repeat(32)}.jpg`).save(image);
+  await f.expireFeedbackItems.run({});
+  assert.equal((await db.collection(`users/${uid}/feedback`).get()).size, 0);
+  assert.equal((await bucket.getFiles({prefix: `feedback_attachments/${uid}/`}))[0].length, 0);
+
+  await db.doc(`users/${uid}/feedback/${'e'.repeat(32)}`).set({ownerUid: uid, feedbackId: 'e'.repeat(32), intakeStatus: 'received'});
+  await bucket.file(`feedback_attachments/${uid}/${'e'.repeat(32)}.jpg`).save(image);
+  await f.deletePhotoAccountData.run(request());
+  assert.equal((await db.collection(`users/${uid}/feedback`).get()).size, 0);
+  assert.equal((await bucket.getFiles({prefix: `feedback_attachments/${uid}/`}))[0].length, 0);
 });

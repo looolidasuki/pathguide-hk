@@ -8,7 +8,8 @@ const claims = (age = 0) => ({firebase: {sign_in_provider: 'google.com'}, auth_t
 const user = (who = uid, age = 0) => env.authenticatedContext(who, claims(age)).firestore();
 const profile = () => ({schemaVersion: 1, status: 'active', termsVersion: '2026-10-23.google.v1', createdAt: serverTimestamp(), updatedAt: serverTimestamp()});
 const contact = () => ({schemaVersion: 1, ownerUid: uid, name: '媽媽', phone: '+85291234567', relationship: '家人', updatedAt: serverTimestamp()});
-before(async () => { env = await initializeTestEnvironment({projectId: 'demo-pathguide-phase3', firestore: {rules: readFileSync('firestore.rules', 'utf8'), host: '127.0.0.1', port: 8080}}); });
+const [fsHost, fsPort] = (process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:8080').split(':');
+before(async () => { env = await initializeTestEnvironment({projectId: 'demo-pathguide-phase3', firestore: {rules: readFileSync('firestore.rules', 'utf8'), host: fsHost, port: Number(fsPort)}}); });
 beforeEach(async () => { await env.clearFirestore(); });
 after(async () => { await env?.cleanup(); });
 async function seed() { const db = user(); await setDoc(doc(db, `users/${uid}`), profile()); return db; }
@@ -90,4 +91,18 @@ test('photo progress is owner-only; clients cannot forge uploads, consent or quo
   batch.set(doc(db,`account_deletions/${uid}`),{schemaVersion:1,createdAt:serverTimestamp()});
   batch.delete(doc(db,`users/${uid}`));
   await assertFails(batch.commit());
+});
+test('feedback records are owner-only readable; client writes and feedbackQuotas denied', async () => {
+  const db = await seed();
+  await env.withSecurityRulesDisabled(async ctx => {
+    await setDoc(doc(ctx.firestore(), `users/${uid}/feedback/${'a'.repeat(32)}`), {ownerUid: uid, intakeStatus: 'received'});
+    await setDoc(doc(ctx.firestore(), `users/${uid}/feedbackQuotas/2026-12-04`), {count: 1});
+  });
+  await assertSucceeds(getDocs(collection(db, `users/${uid}/feedback`)));
+  await assertSucceeds(getDoc(doc(db, `users/${uid}/feedback/${'a'.repeat(32)}`)));
+  await assertFails(getDocs(collection(user('bob'), `users/${uid}/feedback`)));
+  await assertFails(setDoc(doc(db, `users/${uid}/feedback/${'b'.repeat(32)}`), {intakeStatus: 'received'}));
+  await assertFails(deleteDoc(doc(db, `users/${uid}/feedback/${'a'.repeat(32)}`)));
+  await assertFails(getDoc(doc(db, `users/${uid}/feedbackQuotas/2026-12-04`)));
+  await assertFails(setDoc(doc(db, `users/${uid}/feedbackQuotas/2026-12-04`), {count: 0}));
 });

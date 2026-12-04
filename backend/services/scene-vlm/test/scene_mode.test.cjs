@@ -5,7 +5,7 @@ const sharp=require('sharp');
 const scene=require('../scene_description');
 const trial=require('../scene_trial');
 const {mergeSet}=require('./firestore_merge_fake.cjs');
-const fixtures=require('../../../app/test/fixtures/scene_validation.json');
+const fixtures=require('../../../../app/test/fixtures/scene_validation.json');
 const id=n=>n.toString(16).padStart(32,'0');
 const env={SCENE_TRIAL_ID:'room-test',SCENE_TRIAL_UID:'uid',SCENE_TRIAL_MAX_REQUESTS:'50',SCENE_TRIAL_BUDGET_MICRO_USD:'10000',QWEN_INPUT_USD_PER_MILLION:'0.2',QWEN_OUTPUT_USD_PER_MILLION:'1.6'};
 const observation={category:'table',position:'left',detail:'木枱'};

@@ -33,6 +33,10 @@ service cloud.firestore {
         allow get, list: if owner(uid) && active(uid);
         allow write: if false;
       }
+      match /feedback/{feedbackId} {
+        allow get, list: if owner(uid) && active(uid);
+        allow write: if false;
+      }
       match /private/photoConsent {
         allow get: if owner(uid) && active(uid);
         allow write: if false;

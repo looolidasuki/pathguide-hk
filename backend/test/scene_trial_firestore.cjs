@@ -3,8 +3,8 @@
 const assert=require('node:assert/strict'),{randomBytes}=require('node:crypto'),{createRequire}=require('node:module');
 const auth=require('firebase-tools/lib/auth'),{requireAuth}=require('firebase-tools/lib/requireAuth');
 const {OAuth2Client}=createRequire(require.resolve('firebase-tools'))('google-auth-library');
-const fr=createRequire(require.resolve('../functions')),{Firestore}=fr('firebase-admin/firestore');
-const policy=require('../functions/scene_trial'),{reserve}=require('../functions/scene_description');
+const fr=createRequire(require.resolve('../services/scene-vlm')),{Firestore}=fr('firebase-admin/firestore');
+const policy=require('../services/scene-vlm/scene_trial'),{reserve}=require('../services/scene-vlm/scene_description');
 async function main(){
  if(process.env.PATHGUIDE_CLOUD_CHECK_PROJECT!=='pathguide-dev')throw Error('Explicit test project acknowledgement required');
  const options={project:'pathguide-dev'},account=auth.getProjectDefaultAccount(process.cwd());

@@ -1,0 +1,48 @@
+{
+  "date": "2026-12-04",
+  "appVersion": "1.12.2+32",
+  "tag": "v1.12.2+32-android-sync.4",
+  "type": "backend-architecture-optimization",
+  "previousCheckpoint": {
+    "tag": "v1.12.2+32-android-sync.3",
+    "appVersion": "1.12.2+32"
+  },
+  "change": {
+    "multiCodebaseSplit": {
+      "nav-proxy": "backend/services/nav-proxy: computeWalkingRoute only (256MiB, concurrency 20, timeout 20s, maxInstances 4, GOOGLE_ROUTES_API_KEY only, omits sharp and firebase-admin)",
+      "scene-vlm": "backend/services/scene-vlm: describeScene only (512MiB, concurrency 4, timeout 40s, maxInstances 2, DASHSCOPE_API_KEY only, replaces SCENE_DESCRIPTION_DEPLOY_ONLY / function_entry.js hack)",
+      "user-data": "backend/services/user-data: photo compliance + feedback intake + account deletion + scheduled expiry (512MiB, concurrency 4, timeout 60s / 300s deletion)"
+    },
+    "sharedModulesAndFeedbackIntake": {
+      "auth_guard.js": "extracted shared requireGoogle, readAccountState (users/account_deletions/photoConsent), and mapUserDataError",
+      "feedback_intake.js": "implemented submitFeedback, listFeedbackStatus, and expireFeedbackItems gated by FEEDBACK_INTAKE_ENABLED (default closed); validates 32-hex feedbackId idempotency, bounded events (<=120, <=64 KiB), WAV header (<=1 MiB), JPEG EXIF-stripping via sharp (<=768px, <=256 KiB), daily quota (24/day), and 30-day expiry",
+      "accountDeletionCleanup": "deletePhotoAccountData now clears feedback_attachments/{uid}/ alongside unconfirmed_photos/{uid}/ and users/{uid}",
+      "firestore.rules": "owner-only get/list on users/{uid}/feedback/{feedbackId} when active(uid), client write denied (authored via firestore-rules-author)",
+      "firestore.indexes.json": "added COLLECTION_GROUP expiresAt index on feedback"
+    },
+    "pnpmWorkspace": "consolidated backend/ and backend/functions/ into a single workspace at backend/pnpm-workspace.yaml (services/*) with one backend/pnpm-lock.yaml and approved build scripts"
+  },
+  "verification": {
+    "backendUnitTests": {
+      "nav-proxy": 7,
+      "scene-vlm": 50,
+      "user-data": 9,
+      "totalPassed": 66,
+      "failed": 0
+    },
+    "firebaseEmulators": {
+      "firestoreRulesPassed": 11,
+      "photoAndFeedbackFunctionsPassed": 8,
+      "totalEmulatorSuitePassed": 85,
+      "failed": 0,
+      "note": "executed against live Firestore and Storage emulators on ports 18080/19199 because host port 8080 was occupied"
+    },
+    "overlayCheck": "142 items ready",
+    "pythonTestsPassed": 511,
+    "pythonTestsSkipped": 1,
+    "flutterAnalyze": "No issues found"
+  },
+  "notVerified": [
+    "Cloud deployment (firebase deploy) not executed; FEEDBACK_INTAKE_ENABLED remains closed by default and FeedbackPage client transport remains null until deployment and user notice are finalized."
+  ]
+}

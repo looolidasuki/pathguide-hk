@@ -1,10 +1,10 @@
 {
-  "name": "pathguide-photo-functions",
+  "name": "pathguide-scene-vlm",
   "private": true,
   "engines": {
     "node": "22"
   },
-  "main": "function_entry.js",
+  "main": "index.js",
   "scripts": {
     "test": "node --test test/*.test.cjs"
   },

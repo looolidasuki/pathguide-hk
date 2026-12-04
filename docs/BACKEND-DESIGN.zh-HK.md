@@ -17,7 +17,7 @@
 | Android 步行代理 | `computeWalkingRoute` 有程式，部署與真機待核。iPhone 戶外路線由 MapKit 處理。 |
 | 訓練與模型交付 | iPhone 開發分支接通本機路標候選儲存及人工覆核。雲端快照、排程、GPU worker、registry 及私人更新未接。 |
 
-現行 Functions 在工作區合計 16 個 export，其中包含七個工作區內的覆核 callable。 [Functions 入口](../backend/functions/index.js) · [照片開發紀錄](../verification/baselines/2026-10-23.phase4-verification.json) · [場景部署及許可](../verification/scene-100-five-days-20261109.json) · [手機交付收據](../verification/release-receipts/app-1.11.0+29.json)
+工作區現依 Firebase Functions v2 Multi-Codebase 拆為 `nav-proxy`、`scene-vlm`、`user-data` 三個獨立部署單元（合共 12 個 export，含照片合規、場景描述、步行代理及預設關閉的回饋收件）。 [後端配置](../backend/firebase.json) · [使用者資料入口](../backend/services/user-data/index.js) · [照片開發紀錄](../verification/baselines/2026-10-23.phase4-verification.json) · [場景部署及許可](../verification/scene-100-five-days-20261109.json) · [手機交付收據](../verification/release-receipts/app-1.11.0+29.json)
 
 <a id="data-contracts"></a>
 
@@ -40,7 +40,7 @@
 | 配額 | `photoQuotas/{UTC日期}` 每日總候選 100 張、自動 50 張、場景取樣 10 張。自動候選及場景取樣至少相隔 30／60 秒。觸發為 `manual_report`、`low_confidence`、`scene_sample`。 |
 | 清理 | 未覆核照片及關聯問題預設三十日，核准問題沿用原到期日。`expirePhotoCandidates` 每小時每批最多 200 張，`removeLatePhotoObjects` 處理遲到物件。 |
 
-[照片政策](../backend/functions/photo_policy.js) · [裝置待傳佇列](../app/lib/photos/encrypted_photo_queue.dart)
+[照片政策](../backend/services/user-data/photo_policy.js) · [共用認證守衛](../backend/services/user-data/auth_guard.js) · [裝置待傳佇列](../app/lib/photos/encrypted_photo_queue.dart)
 
 <a id="3-管理員覆核與自動批次覆核api本機驗證部署排程未啟用"></a>
 
@@ -62,11 +62,11 @@
 
 ### 裝置回饋草稿
 
-「記錄回饋」是獨立用途。前景工作階段只在記憶體保留最近 45 秒、最多 120 項的導航或辨識事件。按掣前的片段用獨立裝置金鑰（`pathguide.feedback.aes.v1`，iOS Keychain／Android Keystore）與 AES-GCM 原子保存：iOS 套用 Complete 檔案保護及備份排除；Android 存於 App 私有目錄 `feedback_v1`（`allowBackup=false`，資料擷取規則排除雲端備份）。草稿可選填本機錄音或主動選相（`MenuPlugin.pickFeedbackPhoto` 縮至長邊 768、JPEG 65%、上限 256 KiB）；沒有連續收音、存相或背景傳送。現有相片問題服務要求已上傳相片及另行同意，開發分支沒有適用於導航位置、語音紀錄及選填附件的生產收件服務。收件介面須以同一回饋 ID 冪等重試；使用者確認送出並取得成功結果後才更改本機狀態。[工程驗證](../verification/outdoor-replay-feedback-20261127.json) · [Android 同步證據](../verification/app-1.12.2+32-android-sync.1.json)
+「記錄回饋」是獨立用途。前景工作階段只在記憶體保留最近 45 秒、最多 120 項的導航或辨識事件。按掣前的片段用獨立裝置金鑰（`pathguide.feedback.aes.v1`，iOS Keychain／Android Keystore）與 AES-GCM 原子保存：iOS 套用 Complete 檔案保護及備份排除；Android 存於 App 私有目錄 `feedback_v1`（`allowBackup=false`，資料擷取規則排除雲端備份）。草稿可選填本機錄音或主動選相（`MenuPlugin.pickFeedbackPhoto` 縮至長邊 768、JPEG 65%、上限 256 KiB）；沒有連續收音、存相或背景傳送。現有相片問題服務要求已上傳相片及另行同意；工作區現已於 `user-data` 服務實作獨立的 `submitFeedback`／`listFeedbackStatus`／`expireFeedbackItems`（由 `FEEDBACK_INTAKE_ENABLED` 控制，預設關閉，前端 `FeedbackPage` 亦未接線），支援以 32 碼回饋 ID 冪等重試、JPEG 剝 EXIF 與 WAV 標頭校驗、每日 24 筆上限及 30 天過期清理，並隨帳號刪除一併清除 `feedback_attachments/{uid}/`。收件介面以同一回饋 ID 重試，確認送出並取得成功結果後才更改本機狀態。[回饋收件實作](../backend/services/user-data/feedback_intake.js) · [工程驗證](../verification/outdoor-replay-feedback-20261127.json) · [後端架構證據](../verification/backend-architecture-20261204.json)
 
 ### 撤回、刪除與失效
 
-撤回令舊 epoch 失效，阻止新提交及覆核存取。`deletePhotoAccountData` 先核近期登入並建刪除 guard，再清理該 UID 的資料及物件。App 在清理後移除 Auth 身分。未啟用照片且沒有照片同意記錄的帳號，沿用原有本人資料刪除路徑。逾期刪除按 generation 清理，遲到事件不可重建記錄。實體副本需待清理流程，離線副本要重連才可得知撤回。加入 worker、快照或 registry 後，先封新工作及下載、取消或隔離在途工作，再逐項清理私人產物。 [帳號刪除客戶端](../app/lib/account/firebase_accounts.dart) · [刪除服務](../backend/functions/index.js)
+撤回令舊 epoch 失效，阻止新提交及覆核存取。`deletePhotoAccountData` 先核近期登入並建刪除 guard，再清理該 UID 的資料及物件。App 在清理後移除 Auth 身分。未啟用照片且沒有照片同意記錄的帳號，沿用原有本人資料刪除路徑。逾期刪除按 generation 清理，遲到事件不可重建記錄。實體副本需待清理流程，離線副本要重連才可得知撤回。加入 worker、快照或 registry 後，先封新工作及下載、取消或隔離在途工作，再逐項清理私人產物。 [帳號刪除客戶端](../app/lib/account/firebase_accounts.dart) · [刪除服務](../backend/services/user-data/photo_functions.js)
 
 <a id="scene-contract"></a>
 
@@ -79,7 +79,7 @@
 - **試驗許可。** 2026 年 11 月 27 日以 Firestore 版本前提延長既有窗口至香港時間 2026 年 12 月 2 日 03:17:29（截至 2026 年 12 月 4 日已到期）。累計上限仍為 100 次及估算 US$0.50。重開時已用 51 次，餘下 49 次，同時受預留額限制。保留過往用量、請求及恢復紀錄。單次恢復授權另有一天上限。估算與供應商及 Firebase 實際計費分開。[場景許可紀錄](../verification/scene-access-renewal-20261127.json)
 - **診斷與保存。** `operation:status` 只讀安全數值與最近三個固定結果，無取相、預留或推理。以頂層欄位替換結果，保留其他計數。遲到回覆再驗有效帳戶。App 和自家後端不長期保存相片／描述原文。供應商保留政策另核。場景資料不可加入訓練。
 
-[場景 Function](../backend/functions/scene_function.js) · [回覆驗證](../backend/functions/scene_description.js) · [試驗帳本](../backend/functions/scene_trial.js) · [部署與到期紀錄](../verification/scene-100-five-days-20261109.json) · [拒絕分類證據](../verification/scene-content-detail-20261109.json)
+[場景 Function](../backend/services/scene-vlm/scene_function.js) · [回覆驗證](../backend/services/scene-vlm/scene_description.js) · [試驗帳本](../backend/services/scene-vlm/scene_trial.js) · [部署與到期紀錄](../verification/scene-100-five-days-20261109.json) · [拒絕分類證據](../verification/scene-content-detail-20261109.json)
 
 <a id="local-route-contract"></a>
 
@@ -110,7 +110,7 @@
 ### 地圖、語音與深度資料
 
 - 戶外搜尋／步行路線向 Apple／Google 傳送必要的位置與查詢。路線定位只在前景由使用者啟動，暫停、背景或結束時停止。代理不保存完整座標、路線或軌跡。最近與收藏地點留本機，可清除。按掣才收音，優先裝置端，線上辨識須按當次同意。
-- Android 代理僅接 Google Routes 的 WALK 查詢，由 App Check 保護，訪客可用。金鑰留在 Secret Manager。CSDI 是可選場地資料來源，首輪評估調景嶺站非付費區。查詢只傳必要位置。坐標、樓層映射、署名及快取待接入核對，不傳私人路線資料。驗室外至入口、室內起點及反向交接。 [導航代理](../backend/functions/navigation_routes.js) · [三地及接駁規格](https://github.com/actiondarr/pathguide/issues/16)
+- Android 代理僅接 Google Routes 的 WALK 查詢，由 App Check 保護，訪客可用。金鑰留在 Secret Manager。CSDI 是可選場地資料來源，首輪評估調景嶺站非付費區。查詢只傳必要位置。坐標、樓層映射、署名及快取待接入核對，不傳私人路線資料。驗室外至入口、室內起點及反向交接。 [導航代理](../backend/services/nav-proxy/navigation_routes.js) · [三地及接駁規格](https://github.com/actiondarr/pathguide/issues/16)
 - 深度、姿態及局部幾何在手機處理。`hk.pathguide/depth` 接已核 SHA／bytes／類別映射的內置模型，回同 session／時間的框、取樣位置與有效性等。有有效量測才回 `rangeM`／`planeZM`。分數是分類信心，`rangeM` 是框內代表表面的徑向距離。深度不持久寫入路線或上傳。 [裝置端深度介面](../app/lib/depth/depth_session.dart)
 
 <a id="route-landmark-learning"></a>
@@ -151,7 +151,7 @@
 
 - iOS 使用相符 Firebase App／bundle ID 及 Google 登入，以 `app/tool/configure_firebase_ios.py` 寫本機配置。正式 App Check 待驗。`app/tool/run_iphone.sh --build-scene-trial` 建私人 Profile 安裝包，載入本機 Firebase／App Check 設定及受版本管理的 `app/config/scene.ios-trial.json`；該 JSON 只含兩個場景開關。
 - Android 使用相符 Firebase App／簽署 SHA、受限制的 Maps／Places 金鑰及 Google Play 服務。`NAVIGATION_GOOGLE_ENABLED` 待代理、App Check 及真機通過才開。公開導航前補營運者／聯絡、私隱及條款連結。 [Android 設定範本](../app/config/navigation.android.example.json)
-- 照片與覆核部署先驗計費、儲存、規則、索引、App Check、人員與容量。`backend/functions` 的 `pnpm test` 驗 Functions，`backend` 的 `pnpm test` 跑 Firestore／Storage Emulator（Node 22、Java 21）。場景部署只選 `describeScene`，核 Secret 引用、區域、帳戶及有效許可。
+- 後端採用單一 `backend/pnpm-workspace.yaml` 與三個獨立部署 codebase：`nav-proxy`（`256MiB`、高併發、無 `sharp`）、`scene-vlm`（`512MiB`、獨立 `DASHSCOPE_API_KEY`）與 `user-data`（照片／回饋／帳號清理）。`backend` 內 `pnpm run test:unit` 驗三組服務單元測試，`pnpm test` 跑 Firestore／Storage Emulator（Node 22／24、Java 21）。場景部署只需 `firebase deploy --only functions:scene-vlm`，不需再靠環境變數切換入口。
 - 工作票通過檢查及覆核 → 提交所涉來源、文件及證據 → 推送 `feature/cross-platform-navigation` 並核遠端 → 標完成。裝機及共用模型版本另提交版本、lockfile、模型與映射，建不可變 tag／Release，核遠端後才安裝／交付。實驗版用 prerelease。P2-D、P3-C、P4-B、P5 各準備手機 prerelease，P3-A 有本機資料保護真機檢查。 [版本規則](../AGENTS.md)
 - 回退按 tag、lockfile、模型、資料相容及簽署重建，必要時新增遞增 iOS build。Release 附精確 SHA、驗收、限制及重裝方法。共用產物可存 Git／Release。私人照片、權重及報告留受權限保護的 UID scope，保留歷史版本供本人回退。
 
@@ -168,7 +168,7 @@
 
 | 階段 | 工作 | 有證據的現況 | 完成標準 | 下一步／依賴 |
 |---|---|---|---|---|
-| S0 工程基線與版本保存 | 來源、模型、資料相容與回退 | iPhone `1.12.2+32` 有原位裝機、獨立核對及啟動收據，內置模型及映射與收據相符。Android 移植線最新 tag 為 `v1.12.2+32-android-sync.3`（已補齊 F26 戶外實錄／離線軌跡畫布與商場同層搵舖步行／靜止感測，工程門禁與 debug APK 通過；最近真機覆蓋安裝為 `v1.12.1+31-android-sync.9`，Redmi／Android 16），分支與 tag 已推送 fork 遠端 | 來源、模型、相容資料及可回退版本均可追溯 | 回退前先核路線 schema 相容性。下一步為 Android 1.12.2+32 真機裝機與戶外實錄／商場搵舖／本機回饋驗收、候選整趟覆核及效能量度 |
+| S0 工程基線與版本保存 | 來源、模型、資料相容與回退 | iPhone `1.12.2+32` 有原位裝機、獨立核對及啟動收據，內置模型及映射與收據相符。Android 移植線最新 tag 為 `v1.12.2+32-android-sync.4`（已補齊 F26 戶外實錄／商場同層搵舖移植及後端 Multi-Codebase 拆分＋回饋收件 API，工程門禁與 Emulator 測試通過；最近真機覆蓋安裝為 `v1.12.1+31-android-sync.9`，Redmi／Android 16），分支與 tag 已推送 fork 遠端 | 來源、模型、相容資料及可回退版本均可追溯 | 回退前先核路線 schema 相容性。下一步為 Android 1.12.2+32 真機裝機與戶外實錄／商場搵舖／本機回饋驗收、候選整趟覆核及效能量度 |
 | S1 App 核心功能 | 即時辨識、菜單、戶外步行、場景描述及讀屏 | 已有主要流程，戶外錄製地圖、實錄軌跡及即按標記已接 iPhone 上游開發分支與本倉庫 Android 移植線（離線軌跡畫布）。截圖卡住未定位，場景與讀屏待複驗。Android 即時辨識、閱讀文字／菜單查價、系統返回鍵已在真機通過基本操作；Android 戶外實錄、戶外導航代理及 TalkBack 未驗 | 逐任務驗可用內容、停止、取消及恢復 | 核對真機故障、語音起音及讀屏 |
 | S2 照片收集與人工覆核 | 同意、私人相片、標註及清理 | 覆核 API 和工作台已有本機合成驗證，功能預設關閉 | 權限、撤回、全圖覆蓋、修訂及獨立覆核可追溯 | 確認角色、部署及真人案例 |
 | S3 私人訓練與模型更新 | 快照、worker、比較、registry 及回退 | iPhone 開發分支已有本機候選收集及覆核，補記憶及訓練閉環待接 | 相較共用模型或記憶補強有額外效益，預算、更新及回退可驗 | 先有核准資料及評估。付費 GPU 須有預算 |
@@ -196,9 +196,11 @@
 | B15 路線錄製／S1–S4 | schema 4–8、加密媒體、失敗紀錄、文字／錄音備註、CAS 及容量／刪除互鎖。逐趟選填候選另用加密庫及獨立覆核修訂。戶外 schema 9 使用獨立本機庫，保存分段 GPS 及實錄路標。驗重開、版本相容、下一趟重行、讀屏、收音及按需播放。同步待接。 |
 | B16 額外登入／S7 | Apple／電話以 Firebase provider linking 維持原 UID。處理登入衝突，驗跨平台、刪除及同 UID 復原。 |
 | B17 場景描述／S1 | Auth／App Check → 帳本預留 → 有界 JPEG → 完整驗證。驗有效許可、內容拒絕、取消、未知用量及讀屏起音。 |
-| B18 本機事件回饋／S1–S2 | 裝置短暫循環紀錄 → 明確保留加密草稿（iOS `route_storage`／Android `feedback_v1` 私有目錄） → 可檢視、加錄音／選相附件及刪除。Android 已接儲存與選相，待真機驗收；生產收件契約、權限及部署仍待接通。 |
+| B18 本機事件回饋／S1–S2 | 裝置短暫循環紀錄 → 明確保留加密草稿（iOS `route_storage`／Android `feedback_v1` 私有目錄） → 可檢視、加錄音／選相附件及刪除。後端 `user-data` 已實作 `submitFeedback`／`listFeedbackStatus`／`expireFeedbackItems` 及 Firestore 規則並通過 Emulator 驗證（預設關閉）；待正式部署及接通前端傳輸與真機驗收。 |
 
 ## 9. 維護與追溯
+
+2026 年 12 月 4 日完成後端架構優化（tag `v1.12.2+32-android-sync.4`）：將原單體 `backend/functions/` 依職責拆分為 `services/nav-proxy`（純代理，移除 `sharp`、256MiB）、`services/scene-vlm`（獨立 Qwen 密鑰與帳本，移除 `function_entry.js` 環境變數繞道）與 `services/user-data`（抽出共用 `auth_guard.js`），合併為單一 `backend/pnpm-lock.yaml`；並實作預設關閉的 `submitFeedback`／`listFeedbackStatus`／`expireFeedbackItems`（含 `firestore.rules` 本人唯讀規則、`feedback_attachments/{uid}/` 隨帳號刪除清理與 `expiresAt` 索引）。全套 66 項後端單元測試＋19 項 Firestore／Storage Emulator 規則與函式測試（合計 85 項）全部通過。[後端架構證據](../verification/backend-architecture-20261204.json)
 
 2026 年 12 月 4 日（本倉庫 Android 線 sync.3）移植 F26 戶外實錄定位契約（`recordedTrack`、`sampledAtMillis`、`speed`/`speedAccuracy`）與商場同層搵舖步行／靜止感測（`ACTIVITY_RECOGNITION`、`MallStillnessWindow.kt`、`RouteCameraPlugin.kt`、`RouteLandmarkPlugin.kt` `includeText`），並開放 Android 入口。未連真機，待實地驗收。[Android 移植證據](../verification/app-1.12.2+32-android-sync.3.json)
 

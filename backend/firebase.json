@@ -17,10 +17,23 @@
       "port": 9199
     }
   },
-  "functions": {
-    "source": "functions",
-    "runtime": "nodejs22"
-  },
+  "functions": [
+    {
+      "codebase": "nav-proxy",
+      "source": "services/nav-proxy",
+      "runtime": "nodejs22"
+    },
+    {
+      "codebase": "scene-vlm",
+      "source": "services/scene-vlm",
+      "runtime": "nodejs22"
+    },
+    {
+      "codebase": "user-data",
+      "source": "services/user-data",
+      "runtime": "nodejs22"
+    }
+  ],
   "storage": {
     "rules": "storage.rules"
   }
