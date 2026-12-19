@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pathguide/mall/mall_page.dart';
 import 'package:pathguide/navigation/navigation_models.dart';
 import 'package:pathguide/navigation/navigation_services.dart';
 import 'package:pathguide/outdoor_routes/outdoor_recording_page.dart';
@@ -51,6 +52,17 @@ class RecordingSpeaker extends NullSpeaker {
   final spoken = <String>[];
   @override
   Future<void> speak(String text) async => spoken.add(text);
+}
+
+class DelayedStopSpeaker extends RecordingSpeaker {
+  final release = Completer<void>();
+  int stops = 0;
+
+  @override
+  Future<void> stop() {
+    stops++;
+    return release.future;
+  }
 }
 
 class TestStore implements OutdoorRouteStore {
@@ -130,8 +142,35 @@ List<Map> captureRecordingMap() {
 }
 
 void main() {
+  testWidgets('a new GPS fix supersedes waiting speech during a slow stop', (
+    t,
+  ) async {
+    final location = TestLocation(), speech = DelayedStopSpeaker();
+    addTearDown(location.events.close);
+    await t.pumpWidget(
+      MaterialApp(
+        home: OutdoorRecordingPage(
+          settings: AppSettings.memory(),
+          location: location,
+          speaker: speech,
+          clock: () => elapsed(0),
+          wallClock: () => at(0),
+        ),
+      ),
+    );
+    await t.pump();
+    expect(speech.stops, 1);
+    location.events.add(fix(0, 0, 0));
+    await t.pump();
+    expect(speech.stops, 2);
+    expect(speech.spoken, isEmpty);
+    speech.release.complete();
+    await t.pump();
+    expect(speech.spoken.single, startsWith('GPS 定位已確認，錄製中。'));
+  });
+
   testWidgets(
-    'iPhone navigation entry keeps My routes, indoor recording and outdoor recording',
+    'iPhone navigation opens separate outdoor tools and the mall library',
     (t) async {
       final messenger =
           TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -158,10 +197,18 @@ void main() {
           ),
         ),
       );
-      expect(find.text('我的路線'), findsOneWidget);
-      final outdoor = find.widgetWithText(FilledButton, '錄製戶外路線');
-      await t.scrollUntilVisible(outdoor, 300);
+      expect(find.byType(FilledButton), findsNWidgets(2));
+      expect(find.text('我的路線'), findsNothing);
+      expect(find.text('錄製新路線'), findsNothing);
+      await t.tap(find.widgetWithText(FilledButton, '戶外導航'));
       await t.pumpAndSettle();
+      await t.tap(find.widgetWithText(FilledButton, '搜尋目的地'));
+      await t.pumpAndSettle();
+      expect(find.byKey(const ValueKey('navigation-home')), findsOneWidget);
+      await t.tap(find.text('返回戶外導航'));
+      await t.pumpAndSettle();
+
+      final outdoor = find.widgetWithText(FilledButton, '錄製戶外路線');
       await t.tap(outdoor);
       await t.pumpAndSettle();
       expect(find.byType(OutdoorRecordingPage), findsOneWidget);
@@ -170,19 +217,51 @@ void main() {
       await t.pageBack();
       await t.pumpAndSettle();
       expect(methods, contains('stopLocation'));
-      final indoor = find.widgetWithText(FilledButton, '錄製新路線');
-      await t.scrollUntilVisible(
-        indoor,
-        250,
-        scrollable: find.descendant(
-          of: find.byKey(const ValueKey('navigation-hub')),
-          matching: find.byType(Scrollable),
-        ),
-      );
-      expect(indoor, findsOneWidget);
+
+      await t.tap(find.widgetWithText(FilledButton, '已錄戶外路線'));
+      await t.pumpAndSettle();
+      expect(find.byType(OutdoorRouteList), findsOneWidget);
+      expect(find.byType(MallPage), findsNothing);
+      await t.pageBack();
+      await t.pumpAndSettle();
+      await t.tap(find.byTooltip('返回路線導航'));
+      await t.pumpAndSettle();
+
+      await t.tap(find.widgetWithText(FilledButton, '室內導航'));
+      // The mall library can still be loading during the page transition.
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 400));
+      expect(find.byType(MallPage), findsOneWidget);
+      expect(find.text('商場搵舖'), findsOneWidget);
+      expect(find.text('錄製新路線'), findsNothing);
+      expect(find.byType(OutdoorRouteList), findsNothing);
+      await t.pageBack();
+      await t.pumpAndSettle();
+      expect(find.byKey(const ValueKey('navigation-hub')), findsOneWidget);
     },
     variant: TargetPlatformVariant({TargetPlatform.iOS}),
   );
+
+  testWidgets('Android navigation explains iPhone-only indoor access', (
+    t,
+  ) async {
+    await t.pumpWidget(
+      MaterialApp(
+        home: AppShell(
+          settings: AppSettings.memory(),
+          initialSection: AppSection.navigation,
+        ),
+      ),
+    );
+    final indoor = find.widgetWithText(FilledButton, '室內導航');
+    expect(t.widget<FilledButton>(indoor).onPressed, isNull);
+    expect(find.text('室內導航目前先支援 iPhone。'), findsOneWidget);
+    await t.tap(find.widgetWithText(FilledButton, '戶外導航'));
+    await t.pumpAndSettle();
+    expect(find.widgetWithText(FilledButton, '搜尋目的地'), findsOneWidget);
+    expect(find.text('錄製戶外路線'), findsNothing);
+    expect(find.text('已錄戶外路線'), findsNothing);
+  }, variant: TargetPlatformVariant({TargetPlatform.android}));
 
   testWidgets(
     '15-second VoiceOver flow reports inline marks, undo and save retry',
@@ -276,7 +355,8 @@ void main() {
       expect(find.byType(UiKitView), findsNothing);
       location.events.add(fix(0, 0, 0, speed: null));
       await t.pump();
-      expect(announcements, contains('GPS 定位已確認，錄製中。'));
+      expect(announcements.last, startsWith('GPS 定位已確認，錄製中。'));
+      expect(announcements.last, contains('記低起點地標同面向'));
       final afterOpen = announcements.length;
       seconds = 10;
       await t.pump(const Duration(seconds: 10));
@@ -322,7 +402,130 @@ void main() {
   );
 
   testWidgets(
-    'recording pauses and an app background return requests a new fix',
+    'VoiceOver explains an unmatched pause, retry and ready to replay before saving',
+    (t) async {
+      t.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(
+            accessibleNavigation: true,
+            supportsAnnounce: true,
+          );
+      addTearDown(t.platformDispatcher.clearAccessibilityFeaturesTestValue);
+      final location = TestLocation(), speech = RecordingSpeaker();
+      addTearDown(location.events.close);
+      var seconds = 0;
+      await t.pumpWidget(
+        MaterialApp(
+          home: OutdoorRecordingPage(
+            settings: AppSettings.memory(),
+            location: location,
+            speaker: speech,
+            clock: () => elapsed(seconds),
+            wallClock: () => at(seconds),
+          ),
+        ),
+      );
+      await t.pump();
+      Future<void> tap(String label) async {
+        await t.tap(find.text(label));
+        await t.pumpAndSettle();
+      }
+
+      for (seconds = 0; seconds <= 15; seconds++) {
+        location.events.add(fix(seconds, seconds * 2, 0));
+      }
+      await t.pump();
+      t.takeAnnouncements();
+      await tap('暫停');
+      expect(t.takeAnnouncements().single.message, contains('原地繼續'));
+      expect(find.text('台階'), findsNothing);
+      seconds = 30;
+      await tap('原地繼續');
+      expect(t.takeAnnouncements().single.message, contains('未恢復錄製'));
+      expect(find.text('取消核對'), findsOneWidget);
+      seconds = 31;
+      location.events.add(fix(31, 75, 0, speed: 0));
+      await t.pumpAndSettle();
+      expect(location.stops, 2);
+      final mismatch = t.takeAnnouncements().single.message;
+      expect(mismatch, contains('唔吻合'));
+      expect(mismatch, contains('結束並保存之前路段'));
+      await tap('重聽錄製狀態');
+      expect(t.takeAnnouncements().single.message, mismatch);
+      await tap('原地繼續');
+      t.takeAnnouncements();
+      seconds = 32;
+      location.events.add(fix(32, 30, 0, speed: 0));
+      await t.pump();
+      expect(t.takeAnnouncements(), isEmpty);
+      seconds = 33;
+      location.events.add(fix(33, 30, 0, speed: 0));
+      await t.pumpAndSettle();
+      expect(t.takeAnnouncements().single.message, contains('已繼續錄製'));
+      expect(find.text('台階'), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('錄製時間 0 分 16 秒')), findsOneWidget);
+      await tap('結束並保存');
+      expect(t.takeAnnouncements().single.message, contains('資料齊備可試行'));
+      expect(speech.spoken, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'English large text keeps pause recovery and save reachable after cancellation and timeout',
+    (t) async {
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(320, 568);
+      addTearDown(t.view.reset);
+      final location = TestLocation(), speech = RecordingSpeaker();
+      addTearDown(location.events.close);
+      var seconds = 0;
+      await t.pumpWidget(
+        MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: const TextScaler.linear(2)),
+            child: child!,
+          ),
+          home: OutdoorRecordingPage(
+            settings: AppSettings.memory(language: AppLanguage.english),
+            location: location,
+            speaker: speech,
+            clock: () => elapsed(seconds),
+            wallClock: () => at(seconds),
+          ),
+        ),
+      );
+      await t.pump();
+      Future<void> tap(String label) async {
+        final target = find.text(label);
+        await t.ensureVisible(target);
+        await t.pumpAndSettle();
+        await t.tap(target);
+        await t.pumpAndSettle();
+      }
+
+      for (seconds = 0; seconds <= 15; seconds++) {
+        location.events.add(fix(seconds, seconds * 2, 0));
+      }
+      await t.pump();
+      await tap('Pause');
+      await tap('Resume in place');
+      await tap('Cancel check');
+      expect(location.stops, 2);
+      await tap('Resume in place');
+      seconds += 15;
+      await t.pump(const Duration(seconds: 15));
+      await t.pumpAndSettle();
+      expect(speech.spoken.last, contains('Still paused'));
+      expect(location.stops, 3);
+      expect(location.awake.last, isFalse);
+      await tap('Finish and save');
+      expect(speech.spoken.last, contains('Ready to trial'));
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'an expired pause reference warns before splitting and after a background return',
     (t) async {
       final location = TestLocation();
       addTearDown(location.events.close);
@@ -341,21 +544,24 @@ void main() {
       await t.pump();
       location.events.add(fix(0, 0, 0));
       await t.pump();
-      seconds = 5;
-      await t.pump(const Duration(seconds: 5));
+      seconds = 6;
+      await t.pump(const Duration(seconds: 6));
       await t.tap(find.text('暫停'));
       await t.pump();
       seconds = 14;
-      await t.pump(const Duration(seconds: 9));
-      expect(find.bySemanticsLabel(RegExp('錄製時間 0 分 5 秒')), findsOneWidget);
+      await t.pump(const Duration(seconds: 8));
+      expect(find.bySemanticsLabel(RegExp('錄製時間 0 分 6 秒')), findsOneWidget);
       expect(location.stops, 1);
-      await t.tap(find.text('繼續'));
+      expect(find.textContaining('繼續只可存草稿'), findsOneWidget);
+      expect(find.text('結束並保存'), findsOneWidget);
+      await t.tap(find.text('繼續錄草稿'));
       await t.pump();
       expect(location.starts, 2);
       seconds = 15;
       location.events.add(fix(15, 50, 0));
       await t.pump();
       expect(find.bySemanticsLabel(RegExp('軌跡點 2')), findsOneWidget);
+      expect(find.textContaining('未能重行'), findsOneWidget);
       t.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
       await t.pump();
       expect(location.stops, 2);
@@ -372,6 +578,11 @@ void main() {
       await t.pump();
       expect(find.bySemanticsLabel(RegExp('累計距離 0 米')), findsOneWidget);
       expect(find.bySemanticsLabel(RegExp('軌跡點 3')), findsOneWidget);
+      expect(find.textContaining('未能重行'), findsOneWidget);
+      await t.tap(find.text('結束並保存'));
+      await t.pump();
+      expect(find.textContaining('軌跡有缺口'), findsOneWidget);
+      expect(find.textContaining('未能重行'), findsOneWidget);
       await t.pumpWidget(const SizedBox());
       await t.pump();
       expect(location.awake.last, isFalse);
@@ -545,7 +756,7 @@ void main() {
             ),
           );
           await t.pumpAndSettle();
-          expect(speech.spoken, contains('垃圾桶'));
+          expect(speech.spoken, contains('畫面中央，垃圾桶'));
         } else {
           expect(speech.spoken.last, contains('允許相機'));
           expect(
@@ -574,6 +785,16 @@ void main() {
         await t.tap(repeat);
         await t.pumpAndSettle();
         expect(speech.spoken.last, contains('定位暫時不足'));
+        if (authorized) {
+          await t.tap(find.byKey(const ValueKey('navigation-help')));
+          await t.pumpAndSettle();
+          expect(find.textContaining('目前沒有可用的緊急聯絡人'), findsOneWidget);
+          expect(camera.disposed, 1);
+          expect(location.stops, 1);
+          await t.tap(find.text('關閉求助'));
+          await t.pumpAndSettle();
+          expect(find.text('繼續重行'), findsOneWidget);
+        }
         t.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
         await t.pumpAndSettle();
         expect(camera.disposed, 1);
@@ -584,6 +805,163 @@ void main() {
       },
     );
   }
+
+  testWidgets(
+    'check facing uses a fresh upright heading and withdraws late or expired readings',
+    (t) async {
+      final location = TestLocation(), speech = RecordingSpeaker();
+      addTearDown(location.events.close);
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      const channel = MethodChannel('hk.pathguide/navigation');
+      var seconds = 0;
+      final response = Completer<Object?>();
+      final calls = <String>[];
+      var checks = 0;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call.method);
+        if (call.method != 'checkStartHeading') return null;
+        checks++;
+        if (checks == 4) return await response.future;
+        return {
+          'degrees': checks == 1 ? 0.0 : 90.0,
+          'sampledAtMillis': at(checks == 3 ? 0 : seconds)
+              .millisecondsSinceEpoch,
+        };
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final store = TestStore()..writes = 1;
+      final snapshot = await store.save('start', '向東', cornerRoute());
+      await t.pumpWidget(
+        MaterialApp(
+          home: OutdoorReplayPage(
+            snapshot: snapshot,
+            settings: AppSettings.memory(),
+            location: location,
+            speaker: speech,
+            clock: () => elapsed(seconds),
+            wallClock: () => at(seconds),
+          ),
+        ),
+      );
+      await t.tap(find.text('開始重行'));
+      await t.pumpAndSettle();
+      final check = find.text('核對起步方向');
+      expect(check, findsNothing);
+      seconds = 2;
+      location.events.add(fix(2, 0, 0, speed: 0));
+      await t.pumpAndSettle();
+      expect(speech.spoken.last, contains('企定'));
+      expect(check, findsOneWidget);
+      expect(calls, isEmpty);
+      await t.tap(check);
+      await t.pumpAndSettle();
+      expect(speech.spoken.last, contains('原地向右'));
+      expect(find.textContaining('已對上實錄軌跡'), findsNothing);
+      await t.tap(check);
+      await t.pumpAndSettle();
+      expect(speech.spoken.last, contains('鏡頭大致對準'));
+      await t.tap(check);
+      await t.pumpAndSettle();
+      expect(speech.spoken.last, contains('未能確認'));
+      await t.tap(check);
+      await t.pump();
+      seconds = 3;
+      location.events.add(fix(3, 0, 0, accuracy: 30));
+      await t.pump();
+      response.complete({
+        'degrees': 180.0,
+        'sampledAtMillis': at(3).millisecondsSinceEpoch,
+      });
+      await t.pumpAndSettle();
+      expect(calls.last, 'cancelStartHeading');
+      expect(speech.spoken.last, contains('定位暫時不足'));
+      expect(speech.spoken.join(), isNot(contains('原地向左')));
+      expect(check, findsNothing);
+      expect(find.textContaining('原地向右'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'start notes are available before GPS or camera and later marks are excluded',
+    (t) async {
+      final location = TestLocation(), speech = RecordingSpeaker();
+      addTearDown(location.events.close);
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final methods = <String>[];
+      final playing = Completer<void>();
+      messenger.setMockMethodCallHandler(RouteNoteAudio.channel, (call) async {
+        methods.add(call.method);
+        if (call.method == 'play') await playing.future;
+        if (call.method == 'cancel' && !playing.isCompleted) playing.complete();
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(RouteNoteAudio.channel, null),
+      );
+      final start = OutdoorPoint(metres(0, 0), at(0), 3, 0);
+      final track = cornerRoute(
+        marks: [
+          OutdoorMark(
+            kind: OutdoorMarkKind.text,
+            point: start,
+            segment: 0,
+            pointIndex: 0,
+            text: '背向閘口，右手邊有扶手',
+          ),
+          OutdoorMark(
+            kind: OutdoorMarkKind.audio,
+            point: start,
+            segment: 0,
+            pointIndex: 0,
+            audio: RouteAudioNote.fromBytes(syntheticNoteWav()),
+          ),
+          OutdoorMark(
+            kind: OutdoorMarkKind.text,
+            point: OutdoorPoint(metres(9, 0), at(4), 3, 1),
+            segment: 0,
+            pointIndex: 0,
+            text: '下一個轉角',
+          ),
+        ],
+      );
+      final store = TestStore()..writes = 1;
+      final snapshot = await store.save(
+        'start',
+        '有起點線索',
+        OutdoorTrack.fromMap(track.toMap()),
+      );
+      await t.pumpWidget(
+        MaterialApp(
+          home: OutdoorReplayPage(
+            snapshot: snapshot,
+            settings: AppSettings.memory(),
+            location: location,
+            speaker: speech,
+            clock: () => elapsed(1),
+            wallClock: () => at(1),
+          ),
+        ),
+      );
+      expect(find.text('背向閘口，右手邊有扶手'), findsOneWidget);
+      expect(find.text('下一個轉角'), findsNothing);
+      await t.tap(find.text('讀出起點線索'));
+      await t.pumpAndSettle();
+      expect(speech.spoken.last, contains('背向閘口'));
+      await t.tap(find.text('播放起點錄音'));
+      await t.pump();
+      expect(methods, ['play']);
+      expect(location.starts, 0);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      await t.pump();
+      expect(methods.last, 'cancel');
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await t.pump();
+      expect(location.starts, 0);
+    },
+    variant: TargetPlatformVariant({TargetPlatform.iOS}),
+  );
 
   testWidgets(
     'saved route guides, reads marks and withholds arrival until confirmed',

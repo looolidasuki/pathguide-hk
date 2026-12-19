@@ -1,0 +1,24 @@
+{
+  "dateHongKong": "2026-12-13",
+  "scope": "End indefinite mid-route searching after retrying at a mall fork",
+  "checks": {
+    "combined ios_demo, task_entry, usage_guide, mall_navigation and mall_page tests": 70
+  },
+  "integratedWorkspace": "Outdoor facing, menu prices, local feedback, recognition and mall retry tested together",
+  "integratedChecks": {
+    "flutter analyze --no-pub": "passed",
+    "flutter test --no-pub --dart-define=SCENE_DESCRIPTION_ENABLED=true --reporter expanded": {
+      "passed": 719,
+      "skipped": 0
+    },
+    "flutter build ios --simulator --no-pub --dart-define=SCENE_DESCRIPTION_ENABLED=true": "passed with flutter_tts Swift Package Manager compatibility warning"
+  },
+  "syntheticCoverage": [
+    "After a camera restart, 12 seconds of missing matches change seeking to lost with the last confirmed landmark and no direction.",
+    "In the synthetic fork, one matching observation does not restore the turn. Two corroborating observations do."
+  ],
+  "limitations": [
+    "No physical device installation, human VoiceOver or field acceptance.",
+    "Confirm the timeout, landmark cues and recovery on supervised same-floor mall walks."
+  ]
+}

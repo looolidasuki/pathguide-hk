@@ -1,0 +1,16 @@
+{
+  "sourceBaseline": "46beb8d2ad1edc4e7a0fbbdac596b7b668766ab3",
+  "scope": "Mall door step checks and sign ordering, indoor landmark matching and encrypted route reads",
+  "appLibDiff": {"insertions": 83, "deletions": 125},
+  "checks": {
+    "flutter analyze --no-pub (5 changed Dart files)": "passed",
+    "targeted tests": {"passed": 68, "suites": ["route_localizer", "mall_navigation", "encrypted_route_store", "captured_route_store"]},
+    "flutter test --no-pub --dart-define=SCENE_DESCRIPTION_ENABLED=true --reporter expanded": {"passed": 739},
+    "flutter build ios --simulator --no-pub --dart-define=SCENE_DESCRIPTION_ENABLED=true": "passed with flutter_tts Swift Package Manager compatibility warning"
+  },
+  "regressions": [
+    "Adding whitespace to each encrypted version, image or feature envelope in a temporary fixture caused a single feature read to report corruption. Restoring the original bytes restored the read.",
+    "Duplicate view distances cannot confirm a floor."
+  ],
+  "limitations": "No physical iPhone, VoiceOver, real mall or on-device legacy library validation. No performance benchmark."
+}

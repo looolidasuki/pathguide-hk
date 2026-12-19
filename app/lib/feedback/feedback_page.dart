@@ -2,9 +2,10 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 
+import '../ui/confirmation_dialog.dart';
+import '../ui/screen_reader.dart';
 import '../route_memory/route_audio_note_dialog.dart';
 import '../route_memory/route_package.dart';
 import '../settings/app_settings.dart';
@@ -14,6 +15,25 @@ import 'feedback_trace.dart';
 
 String _label(AppSettings settings, String zh, String en) =>
     settings.language == AppLanguage.english ? en : zh;
+
+// A prompt can outlive its source location in the rolling history. Show
+// inherited coordinates once, while retaining individual GPS observations.
+Iterable<Map<String, Object?>> _locations(FeedbackDraft draft) sync* {
+  Map<String, Object?>? previous;
+  for (final event in draft.events) {
+    if (event['lat'] == null && event['lng'] == null) continue;
+    if (event['kind'] != 'location' &&
+        event['kind'] != 'navigation' &&
+        previous?['lat'] == event['lat'] &&
+        previous?['lng'] == event['lng'] &&
+        previous?['accuracy'] == event['accuracy'] &&
+        previous?['segment'] == event['segment']) {
+      continue;
+    }
+    yield event;
+    previous = event;
+  }
+}
 
 class CaptureFeedbackButton extends StatefulWidget {
   const CaptureFeedbackButton({super.key, required this.trace, this.openStore});
@@ -30,14 +50,21 @@ class _CaptureFeedbackButtonState extends State<CaptureFeedbackButton> {
     if (_saving || !widget.trace.settings.feedbackEnabled) return;
     final draft = widget.trace.snapshot(), settings = widget.trace.settings;
     setState(() => _saving = true);
-    var message = _label(
-      settings,
-      '已記低，可以稍後補充',
-      'Recorded. You can add details later.',
-    );
+    String message;
     try {
       final store = await (widget.openStore ?? FeedbackStore.open)();
       await store.save(draft);
+      message = _locations(draft).isNotEmpty
+          ? _label(
+              settings,
+              '回饋連定位已存喺手機，未送出。',
+              'Feedback with location saved on this phone. Not sent.',
+            )
+          : _label(
+              settings,
+              '回饋已存喺手機，未送出。',
+              'Feedback saved on this phone. Not sent.',
+            );
     } catch (_) {
       message = _label(
         settings,
@@ -47,6 +74,8 @@ class _CaptureFeedbackButtonState extends State<CaptureFeedbackButton> {
     }
     if (!mounted) return;
     setState(() => _saving = false);
+    // SnackBar already supplies a live region. Do not duplicate the status
+    // through app speech while navigation is active.
     ScaffoldMessenger.of(context)
         .showSnackBar(SnackBar(content: Text(message)));
   }
@@ -86,6 +115,27 @@ class _FeedbackPageState extends State<FeedbackPage>
   final _audio = RouteNoteAudio();
   String t(String zh, String en) => _label(widget.settings, zh, en);
 
+  String _status(FeedbackDraft draft) {
+    final delivery = draft.sent
+        ? t('已送出。', 'Sent.')
+        : widget.transport == null
+        ? t('只存喺手機，未送出。', 'Saved on this phone only. Not sent.')
+        : t('待送出。', 'Pending.');
+    return _locations(draft).isNotEmpty
+        ? delivery + t('包含定位。', ' Includes location.')
+        : delivery;
+  }
+
+  String _sendPrompt(FeedbackDraft draft) {
+    final contents = [
+      t('事件紀錄', 'saved events'),
+      if (_locations(draft).isNotEmpty) t('定位', 'location'),
+      if (draft.photo != null) t('附圖', 'photo'),
+      if (draft.audio != null) t('語音備註', 'voice note'),
+    ];
+    return t('送出${contents.join('、')}？', 'Send ${contents.join(', ')}?');
+  }
+
   @override
   void initState() {
     super.initState();
@@ -115,35 +165,14 @@ class _FeedbackPageState extends State<FeedbackPage>
     }
   }
 
-  Future<bool> _confirm(String body) async =>
-      await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          content: Text(body),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: Text(t('取消', 'Cancel')),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: Text(t('確認', 'Confirm')),
-            ),
-          ],
-        ),
-      ) ==
-      true;
+  Future<bool> _confirm(String message) =>
+      showConfirmationDialog(context, message, translate: t);
 
   Future<void> _send(FeedbackDraft draft) => _run(() async {
     try {
       final sent = await _store!.send(draft, widget.transport);
       _message = sent
           ? t('已送出', 'Sent')
-          : widget.transport == null
-          ? t(
-              '收件服務未開通，回饋已保留待送。',
-              'Receiving service unavailable. Feedback remains pending.',
-            )
           : t(
               '送出未獲確認，回饋已保留，可稍後再試。',
               'Delivery was not confirmed. Feedback remains pending for retry.',
@@ -159,11 +188,7 @@ class _FeedbackPageState extends State<FeedbackPage>
   Future<void> _listen(String text) async {
     if (MediaQuery.accessibleNavigationOf(context)) {
       if (MediaQuery.supportsAnnounceOf(context)) {
-        await SemanticsService.sendAnnouncement(
-          View.of(context),
-          text,
-          Directionality.of(context),
-        );
+        await context.announceToScreenReader(text);
       }
       return;
     }
@@ -255,39 +280,37 @@ class _FeedbackPageState extends State<FeedbackPage>
           OutlinedButton(onPressed: _load, child: Text(t('重新讀取', 'Reload')))
         else if (_drafts.isEmpty)
           Text(t('暫無已保存回饋。', 'No saved feedback.')),
+        if (widget.transport == null && _drafts.any((draft) => !draft.sent))
+          Text(
+            t(
+              '收件服務未開通。你可以查看、補充或刪除手機上嘅回饋，唔會自動送出。',
+              'The receiving service is unavailable. You can review, edit or delete local feedback. Nothing will be sent automatically.',
+            ),
+          ),
         for (final draft in _drafts)
           ExpansionTile(
             key: ValueKey(draft.id),
             title: Text(
               '${MaterialLocalizations.of(context).formatFullDate(draft.savedAt.toLocal())} ${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(draft.savedAt.toLocal()))}',
             ),
-            subtitle: Text(draft.sent ? t('已送出', 'Sent') : t('待送出', 'Pending')),
+            subtitle: Text(_status(draft)),
             children: [
               Text(
                 draft.mode == 'recognition'
                     ? t('即時辨識', 'Live recognition')
                     : t('戶外導航', 'Outdoor navigation'),
               ),
-              if (!draft.sent && widget.transport == null)
-                Text(
-                  t(
-                    '收件服務未開通。回饋留喺本機。',
-                    'The receiving service is unavailable. Feedback is stored locally.',
-                  ),
-                ),
-              if (draft.events.any((event) => event['lat'] != null))
+              if (_locations(draft).isNotEmpty)
                 ExpansionTile(
                   title: Text(
                     t('查看定位及路段紀錄', 'Review location and segment records'),
                   ),
                   children: [
-                    for (final item in draft.events.where(
-                      (event) =>
-                          event['kind'] == 'location' ||
-                          event['kind'] == 'navigation',
-                    ))
+                    for (final item in _locations(draft))
                       ListTile(
-                        title: Text('${item['at']} · ${item['state']}'),
+                        title: Text(
+                          [item['at'], item['state']].nonNulls.join(' · '),
+                        ),
                         subtitle: Text(
                           t(
                             '定位 ${item['lat'] ?? '—'}, ${item['lng'] ?? '—'}，誤差 ${item['accuracy'] ?? '—'} 米，路段 ${item['segment'] ?? '—'}',
@@ -342,18 +365,14 @@ class _FeedbackPageState extends State<FeedbackPage>
                     child: Text(t('選擇附圖', 'Choose photo')),
                   ),
               ],
-              if (!draft.sent)
+              if (!draft.sent && widget.transport != null)
                 FilledButton(
                   onPressed: _busy
                       ? null
                       : () async {
-                          if (await _confirm(
-                                t(
-                                  '送出已保存事件、附圖及語音備註？導航事件可包含位置。',
-                                  'Send the saved events and attachments? Navigation events may include location.',
-                                ),
-                              ) &&
-                              mounted) {
+                          if (await _confirm(_sendPrompt(draft)) &&
+                              mounted &&
+                              widget.transport != null) {
                             await _send(draft);
                           }
                         },

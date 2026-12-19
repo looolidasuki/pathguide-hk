@@ -591,6 +591,7 @@ class VisionPlugin(
     private fun analyze(image: ImageProxy) {
         // 必须无论成败都 close，否则 CameraX 停止投递新帧，表现为画面卡死。
         try {
+            val observedAtMs = System.currentTimeMillis()
             analyzedFrames++
             val det = detector
             if (det == null) { lastAnalyzeSkip = "模型未就绪"; return }
@@ -654,6 +655,7 @@ class VisionPlugin(
             val payload = mapOf(
                 "detections" to detections.map { it.toMap() },
                 "inferenceMs" to ms,
+                "observedAtMs" to observedAtMs,
                 "frameWidth" to w,
                 "frameHeight" to h,
                 "analyzedFrames" to analyzedFrames,

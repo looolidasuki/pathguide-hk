@@ -20,6 +20,8 @@
 		5FA9EE112F9B000100000002 /* OutdoorRecordingMap.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FA9EE102F9B000100000002 /* OutdoorRecordingMap.swift */; };
 		25A7F2912F8A000100000002 /* MenuOCR.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25A7F2902F8A000100000002 /* MenuOCR.swift */; };
 		25A7F2912F8A000100000001 /* MenuPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25A7F2902F8A000100000001 /* MenuPlugin.swift */; };
+		66C7D8912F8A000100000001 /* MenuFraming.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66C7D8902F8A000100000001 /* MenuFraming.swift */; };
+		66C7D9912F8A000100000001 /* GuidedMenuCamera.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66C7D9902F8A000100000001 /* GuidedMenuCamera.swift */; };
 		25A7F2912F8A00010000A001 /* RouteNoteAudioPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25A7F2902F8A00010000A001 /* RouteNoteAudioPlugin.swift */; };
 		1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */ = {isa = PBXBuildFile; fileRef = 1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */; };
 		25A7F2112F8A000100000001 /* VisionPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25A7F2102F8A000100000001 /* VisionPlugin.swift */; };
@@ -72,6 +74,8 @@
 		5FA9EE102F9B000100000002 /* OutdoorRecordingMap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OutdoorRecordingMap.swift; sourceTree = "<group>"; };
 		25A7F2902F8A000100000002 /* MenuOCR.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuOCR.swift; sourceTree = "<group>"; };
 		25A7F2902F8A000100000001 /* MenuPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuPlugin.swift; sourceTree = "<group>"; };
+		66C7D8902F8A000100000001 /* MenuFraming.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuFraming.swift; sourceTree = "<group>"; };
+		66C7D9902F8A000100000001 /* GuidedMenuCamera.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GuidedMenuCamera.swift; sourceTree = "<group>"; };
 		25A7F2902F8A00010000A001 /* RouteNoteAudioPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RouteNoteAudioPlugin.swift; sourceTree = "<group>"; };
 		04FC628500130F677C74A401 /* Pods-Runner.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Runner.debug.xcconfig"; path = "Target Support Files/Pods-Runner/Pods-Runner.debug.xcconfig"; sourceTree = "<group>"; };
 		1498D2321E8E86230040F4C2 /* GeneratedPluginRegistrant.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = GeneratedPluginRegistrant.h; sourceTree = "<group>"; };
@@ -202,6 +206,8 @@
 				8A679A102F9B000100000001 /* NavigationPlugin.swift */,
 				5FA9EE102F9B000100000002 /* OutdoorRecordingMap.swift */,
 				25A7F2902F8A000100000001 /* MenuPlugin.swift */,
+				66C7D8902F8A000100000001 /* MenuFraming.swift */,
+				66C7D9902F8A000100000001 /* GuidedMenuCamera.swift */,
 				25A7F2902F8A00010000A001 /* RouteNoteAudioPlugin.swift */,
 				25A7F2902F8A000100000002 /* MenuOCR.swift */,
 				97C146FA1CF9000F007C117D /* Main.storyboard */,
@@ -448,6 +454,8 @@
 				8A679A112F9B000100000001 /* NavigationPlugin.swift in Sources */,
 				5FA9EE112F9B000100000002 /* OutdoorRecordingMap.swift in Sources */,
 				25A7F2912F8A000100000001 /* MenuPlugin.swift in Sources */,
+				66C7D8912F8A000100000001 /* MenuFraming.swift in Sources */,
+				66C7D9912F8A000100000001 /* GuidedMenuCamera.swift in Sources */,
 				25A7F2912F8A00010000A001 /* RouteNoteAudioPlugin.swift in Sources */,
 				25A7F2912F8A000100000002 /* MenuOCR.swift in Sources */,
 				74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */,

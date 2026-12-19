@@ -61,6 +61,50 @@ void main() {
     expect(phases, MenuSpeechPhase.values);
     reader.dispose();
   });
+  test('only the current operation receives native updates', () async {
+    final photo = Completer<Map<String, Object>?>();
+    final ids = <String, String>{};
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      switch (call.method) {
+        case 'listenMenuQuery':
+        case 'readMenu':
+          ids[call.method] = (call.arguments as Map)['requestId'] as String;
+          return call.method == 'readMenu'
+              ? await photo.future
+              : {'outcome': 'finalText', 'text': '我想食三文治'};
+        default:
+          return null;
+      }
+    });
+    final reader = NativeMenuReader();
+    addTearDown(reader.dispose);
+    final voicePartials = <String>[];
+    await reader.listen(
+      allowNetwork: false,
+      onPartial: voicePartials.add,
+      onPhase: (_) {},
+    );
+    var ocrUpdates = 0;
+    final read = reader.read(
+      MenuImageSource.camera,
+      onRecognizing: () => ocrUpdates++,
+    );
+    await Future<void>.delayed(Duration.zero);
+    final ocrId = ids['readMenu']!;
+    final oldVoiceId = ids['listenMenuQuery']!;
+    expect(ocrId, isNot(oldVoiceId));
+    await event('speechPartial', {'requestId': oldVoiceId, 'text': '舊語音'});
+    await event('speechPartial', {'requestId': ocrId, 'text': '錯誤類型'});
+    await event('recognizing', {'requestId': ocrId});
+    expect(voicePartials, isEmpty);
+    expect(ocrUpdates, 1);
+    await reader.cancel();
+    await event('recognizing', {'requestId': ocrId});
+    expect(ocrUpdates, 1);
+    photo.complete(null);
+    expect(await read, isNull);
+  });
+
   test('speech outcomes distinguish cancellation, silence and timeout', () {
     for (final outcome in MenuSpeechOutcome.values) {
       expect(

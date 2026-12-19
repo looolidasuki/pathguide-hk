@@ -1,4 +1,14 @@
-# Repository working rules
+# PathGuide repository working rules (2026-12-15)
+
+## Current authority and architecture
+
+Follow the user's latest explicit decisions and the relevant canonical document. Inspect the actual working tree, HEAD and scoped changes first. Source/tests are implementation evidence, not a reason to restore obsolete behavior. Distinguish product vision, local implementation, automated tests, remote source, deployed service, installed build and human acceptance. Read only relevant sections. Historical Issues, verification receipts, dated planning JSON and handoffs are evidence, not active assignments; in particular the old DSH packages, navigation-route-memory-20261103.json and SCENE-MODE-HANDOFF.zh-HK.md must not revive old assignments, budgets or release schedules. Check script consumers before removing historical configurations.
+
+Reuse existing camera, speech, storage and shared AI services where applicable rather than adding parallel controllers. Full camera/speech consolidation is NOT a CF1 prerequisite: reproduce an actual resource conflict or stale speech before making the smallest necessary fix; defer broader consolidation until real-device acceptance provides a baseline. Keep indoor and outdoor localization algorithms separate, even when speech and task operations are shared. Extend existing MallMap and MallNavigation for cross-floor routing; do not build a third navigation stack or revive the historical fixed-route controller. AI may assist text interpretation, but cannot confirm actual floor or decide turns; App-owned localization evidence and verified route graph determine those decisions. Preserve evidence expiry, safety, permissions, necessary types, storage compatibility and regression cases. Smart reading uses one submission and shared AI where enabled; preserve existing offline OCR and any legacy menu mode still in use, including its required parsing, UI and tests. Do not make legacy menu classification mandatory for the AI path. Do not remove working features merely to reduce line count. Verify dependencies and replacement acceptance before deletion; distinguish actual deletion from relocation.
+
+## Current FYP delivery scope
+
+Follow the [frontend delivery priority](docs/FRONTEND-DESIGN.zh-HK.md#fyp-delivery-priority). Smart reading (R1–R4) and indoor navigation are independent workstreams after baseline reconciliation: prioritize finishing the remaining reading code and local checks, but do not wait for its human/device or cloud test slot to begin CF1. Within navigation, validate CF1 same-floor localization before CF2 elevator connection, then CF3 actual floor/landmark/heading confirmation and CF4 two iPhone + VoiceOver journeys. Both reading and cross-floor acceptance remain required for the combined FYP delivery; neither is a prerequisite for the other's development. Test routes are data, never hard-coded behavior. Unknown location invalidates direction immediately; stop App-owned stale speech, cancel unsent cues and replays, and issue a loss-of-position announcement using platform-supported VoiceOver behavior. Resume only with fresh reliable evidence. Dynamic ranging, head-level obstacle warnings, Android parity, standalone elevator-display recognition, A10 retraining, B11 and personal model training are roadmap work, not FYP cross-floor gates. Existing feature regressions and required safety/data checks remain mandatory. CF1 can begin without a shared-camera or shared-speech refactor. Record reproducible failures and apply minimal scoped fixes; defer broad refactoring until a real-device acceptance baseline exists. Retained menu mode and offline OCR must not regress.
 
 ## Three current review documents and one product introduction
 
@@ -9,7 +19,7 @@ The three maintained technical review documents are:
 - `docs/BACKEND-DESIGN.zh-HK.md`: identity, photo contracts, cloud deployment,
   training orchestration, model delivery and GitHub rollback.
 - `docs/DATASET-REVIEW.zh-HK.md`: dataset review, taxonomy, model quality,
-  active training handoff, evaluation and source attribution.
+  dated training evidence and current quality/authorization boundaries, evaluation and source attribution.
 
 On 2026-10-31 the user additionally requested
 `docs/APP-FEATURES.zh-HK.md`: a concise introduction to the complete target App,
@@ -17,9 +27,7 @@ covering all intended features, principal tools and their purpose. It describes
 the finished product vision, not current delivery status or another work plan.
 
 Every feature, interface, model or acceptance-status change must update the
-relevant document(s) in the same commit. Each technical review document must retain the shared
-S0-S7 stage table (work, evidence-based current status, completion criteria and
-next dependencies) and a per-feature implementation plan (method/data flow,
+relevant document(s) in the same commit. Keep the shared S0–S7 domain-stage status and acceptance table in the frontend document; backend and dataset documents link to it. Each technical review document retains its relevant per-feature implementation plan (method/data flow,
 dependencies and acceptance). Preserve App background in the frontend document. Update the current-state and limitation
 sections as well as the dated maintenance entry. Check behavior against actual
 code and evidence; do not mark a feature complete merely because it is planned,
@@ -41,7 +49,7 @@ snapshot manifests and attribution records. Documentation cleanup must not
 destroy source data. Historical committed documents are recoverable through Git;
 the cleanup backup of uncommitted documents is outside the repository.
 
-The active B11 training handoff is the B11 section in the dataset document.
+The B11 section in the dataset document contains the last recorded training evidence. Verify the current run, dataset and authorization before following up. Dated planning JSON and archived handoffs must not be treated as active specifications even when they contain imperative instructions. Before retiring a file physically, check all source, script, CI and test consumers; keep historical records and attribution. Do not resume old training or authorize paid work from a historical receipt.
 Do not recreate the retired `docs/dataset-work/` tree. Do not restart a healthy
 training run merely because its old handoff path was removed.
 
@@ -53,12 +61,7 @@ to `feature/cross-platform-navigation`, verify the remote commit, then mark the
 ticket complete. A source checkpoint does not require an App version bump or
 Release and is not a delivered phone version. Preserve unrelated dirty work.
 
-Prepare phone prereleases after P2-D, P3-C, P4-B and P5. The first P2-D user
-session is approximately 10-15 minutes. P3-A also requires an earlier developer
-device check for Keychain, file protection/backup exclusion, reopen and deletion.
-Every installation, including engineering device checks, follows the version
-checkpoint below. Human acceptance is recorded separately from automated checks;
-do not claim acceptance while awaiting the user's phone results.
+Phone prereleases follow current approved work and verified readiness, not historical P2-D/P3-C/P4-B/P5 milestones. Local data protection checks remain required where affected. Every installation follows the version checkpoint below. Human acceptance is separate from automated checks. For documentation changes based on a remote checkpoint while local work is active, use an isolated review branch/PR and reconcile before treating it as the active specification. Before merging a documentation PR, reconcile latest local source/docs, verify deployment evidence separately and preserve unrelated dirty work. An open PR is not yet the active development branch.
 
 For each completed App/shared-model version: verify, update the corresponding
 documents, commit source/lockfiles/model+mapping, create an immutable version tag

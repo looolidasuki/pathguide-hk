@@ -134,6 +134,30 @@ class AccountController extends ChangeNotifier {
     }
   }
 
+  // Auth operations handle their own sign-in stream events. Other operations
+  // can be superseded by an account switch while awaiting the repository.
+  Future<T?> _runAction<T>(
+    Future<T> Function(int generation) action, {
+    bool changesAuth = false,
+  }) async {
+    final generation = ++_generation;
+    busy = true;
+    _authAction = changesAuth;
+    _notify();
+    try {
+      return await action(generation);
+    } catch (error) {
+      if (_valid(generation)) _error(error);
+      return null;
+    } finally {
+      if (changesAuth) _authAction = false;
+      if (_valid(generation)) {
+        busy = false;
+        _notify();
+      }
+    }
+  }
+
   Future<void> signIn({required bool acceptTerms}) async {
     if (busy) return;
     if (!configured) {
@@ -146,12 +170,8 @@ class AccountController extends ChangeNotifier {
       _notify();
       return;
     }
-    final generation = ++_generation;
-    busy = true;
     message = null;
-    _authAction = true;
-    _notify();
-    try {
+    await _runAction((generation) async {
       final user = await auth.signInGoogle();
       if (!_valid(generation)) return;
       identity = user;
@@ -162,44 +182,23 @@ class AccountController extends ChangeNotifier {
       if (_valid(generation, user.uid)) {
         await _loadProfile(generation, user.uid, acceptTerms: true);
       }
-    } catch (error) {
-      if (_valid(generation)) _error(error);
-    } finally {
-      _authAction = false;
-      if (_valid(generation)) {
-        busy = false;
-        _notify();
-      }
-    }
+    }, changesAuth: true);
   }
 
   Future<void> retryProfile({required bool acceptTerms}) async {
     final uid = identity?.uid;
     if (busy || uid == null) return;
-    final generation = ++_generation;
-    busy = true;
     message = null;
-    _notify();
-    try {
-      await _loadProfile(generation, uid, acceptTerms: acceptTerms);
-    } catch (error) {
-      if (_valid(generation)) _error(error);
-    } finally {
-      if (_valid(generation)) {
-        busy = false;
-        _notify();
-      }
-    }
+    await _runAction(
+      (generation) => _loadProfile(generation, uid, acceptTerms: acceptTerms),
+    );
   }
 
   Future<bool> saveContact(EmergencyContact next) async {
     final uid = identity?.uid;
     if (busy || uid == null || !profileReady || deletionPending) return false;
-    final generation = ++_generation;
-    busy = true;
     message = null;
-    _notify();
-    try {
+    final saved = await _runAction<bool>((generation) async {
       await repository.saveContact(uid, next);
       if (!_valid(generation, uid)) return false;
       await cache.write(uid, next);
@@ -208,24 +207,14 @@ class AccountController extends ChangeNotifier {
       offerContactSetup = false;
       message = '緊急聯絡人已儲存。';
       return true;
-    } catch (error) {
-      if (_valid(generation)) _error(error);
-      return false;
-    } finally {
-      if (_valid(generation)) {
-        busy = false;
-        _notify();
-      }
-    }
+    });
+    return saved ?? false;
   }
 
   Future<void> removeContact() async {
     final uid = identity?.uid;
     if (busy || uid == null || !profileReady || deletionPending) return;
-    final generation = ++_generation;
-    busy = true;
-    _notify();
-    try {
+    await _runAction((generation) async {
       await repository.deleteContact(uid);
       if (!_valid(generation, uid)) return;
       await cache.clear();
@@ -233,14 +222,7 @@ class AccountController extends ChangeNotifier {
         contact = null;
         message = '緊急聯絡人已刪除。';
       }
-    } catch (error) {
-      if (_valid(generation)) _error(error);
-    } finally {
-      if (_valid(generation)) {
-        busy = false;
-        _notify();
-      }
-    }
+    });
   }
 
   void skipContactSetup() {
@@ -280,14 +262,10 @@ class AccountController extends ChangeNotifier {
 
   Future<void> signOut() async {
     if (busy) return;
-    final generation = ++_generation;
-    busy = true;
-    _authAction = true;
     contact = null;
     profileReady = false;
     offerContactSetup = false;
-    _notify();
-    try {
+    await _runAction((generation) async {
       var cacheCleared = true;
       try {
         await cache.clear();
@@ -302,26 +280,14 @@ class AccountController extends ChangeNotifier {
             ? '已登出，可繼續使用基本辨識。'
             : '已登出；本機安全資料清理未完成，請解鎖手機後重新開啟 App。';
       }
-    } catch (error) {
-      if (_valid(generation)) _error(error);
-    } finally {
-      _authAction = false;
-      if (_valid(generation)) {
-        busy = false;
-        _notify();
-      }
-    }
+    }, changesAuth: true);
   }
 
   Future<void> deleteAccount() async {
     final uid = identity?.uid;
     if (busy || uid == null) return;
-    final generation = ++_generation;
-    busy = true;
-    _authAction = true;
     message = null;
-    _notify();
-    try {
+    await _runAction((generation) async {
       await auth.reauthenticateGoogle();
       if (!_valid(generation, uid)) return;
       await repository.deletePhase3Data(uid);
@@ -336,15 +302,7 @@ class AccountController extends ChangeNotifier {
         deletionPending = false;
         message = '帳號及本階段的聯絡資料已刪除。';
       }
-    } catch (error) {
-      if (_valid(generation)) _error(error);
-    } finally {
-      _authAction = false;
-      if (_valid(generation)) {
-        busy = false;
-        _notify();
-      }
-    }
+    }, changesAuth: true);
   }
 
   @override

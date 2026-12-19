@@ -1,0 +1,20 @@
+{
+  "dateHongKong": "2026-12-14",
+  "baseCommit": "e8d731d0afbc0f96b19882574dfa5a57b56e3ecc",
+  "summary": "精簡即時辨識頁，保留手動暫停及系統中斷的不同恢復規則。",
+  "netProductionLinesRemoved": 34,
+  "netTestLinesAdded": 47,
+  "regressions": [
+    "調高播報門檻後重播採用新設定，畫面仍保留物件框。暫停並重啟後重播不沿用舊物件。"
+  ],
+  "checks": {
+    "scopedTestsBefore": 51,
+    "scopedTestsAfter": 51,
+    "flutterAnalyzeTrackedDartFiles": 204,
+    "flutterTestsWithSceneDescriptionEnabled": 756,
+    "iOSSimulatorBuild": "passed"
+  },
+  "limitations": [
+    "測試使用模擬相機及語音，未驗收 iPhone、VoiceOver 或實地導航。"
+  ]
+}

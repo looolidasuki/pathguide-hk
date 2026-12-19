@@ -3,6 +3,8 @@ import 'mall_map.dart';
 
 enum MallCueKind {
   seeking,
+  alignmentHelp,
+  recovered,
   cameraPaused,
   located,
   checking,
@@ -78,6 +80,7 @@ class MallNavigation {
     _set(_plan == null ? MallCueKind.unmapped : MallCueKind.seeking);
   }
 
+  static const alignmentDelay = Duration(seconds: 12);
   static const maximumFrameAge = Duration(seconds: 2);
   static const positionValidity = Duration(seconds: 5);
   static const _approachValidity = Duration(seconds: 8);
@@ -95,6 +98,7 @@ class MallNavigation {
   bool get hasSigns => _signs.isNotEmpty;
   String? _incomingId;
   int _lastSequence = 0;
+  Duration? _seekingSince;
   Duration? _lastFrameAt, _lastSeenAt, _anchorCandidateAt;
   Duration? _evidenceAfter, _signSeenAt;
   String? _lastMatchedView;
@@ -131,6 +135,15 @@ class MallNavigation {
 
   void tick(Duration now) {
     if (_ended) return;
+    if (cue.kind == MallCueKind.seeking) {
+      final started = _seekingSince ??= now;
+      if (now - started >= alignmentDelay) {
+        _set(
+          _incomingId == null ? MallCueKind.alignmentHelp : MallCueKind.lost,
+          landmark: lastConfirmed?.name,
+        );
+      }
+    }
     if (_signSeenAt case final seen? when now - seen > positionValidity) {
       _visibleSign = null;
     }
@@ -185,9 +198,7 @@ class MallNavigation {
       _anchorCandidateAt = null;
       if (_atDoor &&
           (frame.stationarySample == null ||
-              (_doorSteps != null &&
-                  frame.walkingSteps != null &&
-                  _doorSteps != frame.walkingSteps))) {
+              _stepsChanged(_doorSteps, frame.walkingSteps))) {
         _losePosition();
       }
       if (sign != null) _seeSign(sign, frame);
@@ -212,9 +223,7 @@ class MallNavigation {
       if (doorSide != null && _map.segments[anchor]?.blocked == false) {
         if (_atDoor &&
             _validDoorFrame(anchorView, frame) &&
-            (frame.walkingSteps == null ||
-                _doorSteps == null ||
-                frame.walkingSteps == _doorSteps)) {
+            !_stepsChanged(_doorSteps, frame.walkingSteps)) {
           _lastSeenAt = frame.capturedAt;
           return;
         }
@@ -297,15 +306,13 @@ class MallNavigation {
       steps: frame.walkingSteps,
     );
     if (_approach != null && _approach!.edge.id != edge.id) _clearApproach();
-    if (prior == null ||
-        prior.sign.segmentId != edge.id ||
-        prior.sign.order! >= sign.order! ||
-        frame.capturedAt - prior.time > _approachValidity ||
+    if (prior == null || prior.sign.segmentId != edge.id) return;
+    if (prior.sign.order! >= sign.order!) {
+      _clearApproach();
+      return;
+    }
+    if (frame.capturedAt - prior.time > _approachValidity ||
         !_motionSince(prior.steps, frame.walkingSteps)) {
-      if (prior?.sign.segmentId == edge.id &&
-          prior!.sign.order! >= sign.order!) {
-        _clearApproach();
-      }
       return;
     }
     _approach = (edge: edge, time: frame.capturedAt, steps: frame.walkingSteps);
@@ -330,6 +337,7 @@ class MallNavigation {
   }) {
     _clearApproach();
     _signCandidate = null;
+    final recovered = _requiresAnchor && _incomingId != null;
     _incomingId = anchor;
     _anchorSteps = frame.walkingSteps;
     _lastSeenAt = frame.capturedAt;
@@ -341,7 +349,7 @@ class MallNavigation {
       _doorSteps = frame.walkingSteps;
       _set(MallCueKind.arrived, landmark: lastConfirmed?.name, side: side);
     } else {
-      _atAnchor(first: first, rerouted: rerouted);
+      _atAnchor(first: first, rerouted: rerouted, recovered: recovered);
     }
   }
 
@@ -349,7 +357,11 @@ class MallNavigation {
       direction != MallDirection.straight ||
       _map.outgoing(anchor, includeBlocked: true).length > 1;
 
-  void _atAnchor({bool first = false, bool rerouted = false}) {
+  void _atAnchor({
+    bool first = false,
+    bool rerouted = false,
+    bool recovered = false,
+  }) {
     final next = _plan?.firstOrNull;
     final direction = next == null ? null : _map.turn(_incomingId!, next.id);
     final turn =
@@ -369,6 +381,8 @@ class MallNavigation {
       _set(MallCueKind.rerouted, landmark: node, direction: direction);
     } else if (turn != null) {
       _set(MallCueKind.turn, landmark: node, direction: turn);
+    } else if (recovered) {
+      _set(MallCueKind.recovered, landmark: node);
     } else {
       _set(first ? MallCueKind.located : MallCueKind.checking, landmark: node);
     }
@@ -445,6 +459,10 @@ class MallNavigation {
     }
   }
 
+  // The pedometer may stop reporting when the user stands still at a door.
+  static bool _stepsChanged(int? earlier, int? current) =>
+      earlier != null && current != null && earlier != current;
+
   bool _validDoorFrame(String view, MallObservation frame) =>
       frame.alignedEntranceView == view &&
       frame.stationarySample?.isFinite == true;
@@ -461,9 +479,7 @@ class MallNavigation {
         previous.alignedEntranceView == view &&
         frame.capturedAt - previous.capturedAt <= maximumFrameAge &&
         frame.stationarySample! > previous.stationarySample! &&
-        (previous.walkingSteps == null ||
-            frame.walkingSteps == null ||
-            previous.walkingSteps == frame.walkingSteps);
+        !_stepsChanged(previous.walkingSteps, frame.walkingSteps);
   }
 
   void recheckEntrance(Duration now) {
@@ -500,6 +516,7 @@ class MallNavigation {
   void seekPosition({bool restartCamera = false, Duration? now}) {
     _requireNewAnchor();
     _evidenceAfter = now ?? _lastFrameAt;
+    _seekingSince = now;
     if (restartCamera) {
       _lastFrameAt = null;
       _lastSequence = 0;

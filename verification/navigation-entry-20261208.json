@@ -1,0 +1,24 @@
+{
+  "dateHongKong": "2026-12-08",
+  "sourceBaseline": "fa994ed",
+  "verification": {
+    "flutter analyze --no-pub": "passed",
+    "flutter test --no-pub --dart-define=SCENE_DESCRIPTION_ENABLED=true --concurrency=2": {
+      "passed": 679,
+      "skipped": 0
+    },
+    "flutter build ios --simulator --no-pub": "passed"
+  },
+  "covered": [
+    "On iPhone the navigation menu has two actions. Outdoor navigation opens destination search, starts and stops GPS recording, and opens the outdoor route list. Indoor navigation opens the mall library.",
+    "The menus and their actions are usable in Chinese and English at 320 by 568 with double text size.",
+    "Android can open outdoor search and displays why indoor navigation requires an iPhone.",
+    "The guide describes manual handoff at the entrance and reading the original text or looking up menu prices."
+  ],
+  "sourceReview": [
+    "Standard navigation has no entry to record or replay old fixed indoor routes. Their storage format and directory are unchanged.",
+    "Outdoor navigation still ends on user confirmation. The mall starts through the indoor menu and asks the user to select a recorded origin."
+  ],
+  "deviceAcceptance": "pending an iPhone installation and VoiceOver checks",
+  "fieldAcceptance": "pending a supervised outdoor and mall trial, manual handoff at an actual entrance, and independent collision warning evaluation"
+}

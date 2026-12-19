@@ -17,6 +17,21 @@ import 'package:pathguide/ui/app_theme.dart';
 
 import 'support/fake_menu.dart';
 
+class _HeldMenuSpeaker extends MenuTestSpeaker {
+  final finished = Completer<void>();
+
+  @override
+  Future<void> speak(String text) {
+    utterances.add(text);
+    return finished.future;
+  }
+
+  @override
+  Future<void> stop() async {
+    if (utterances.isNotEmpty && !finished.isCompleted) finished.complete();
+  }
+}
+
 void main() {
   const preview = String.fromEnvironment('PATHGUIDE_MENU_PREVIEWS');
   Future<void> capture(WidgetTester tester, String name) async {
@@ -94,6 +109,163 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets('all and named categories keep the right selection and results', (
+    tester,
+  ) async {
+    const lunch = '牛腩飯';
+    const drink = '絲襪奶茶';
+    final reader = FakeMenuReader()
+      ..document = const MenuDocument(
+        entries: [
+          MenuEntry(text: lunch, section: '午餐', page: 1, uncertain: false),
+          MenuEntry(text: drink, section: '飲品', page: 1, uncertain: false),
+        ],
+        original: '',
+        pages: 1,
+        truncated: false,
+      );
+    await open(tester, reader, MenuTestSpeaker());
+    await read(tester);
+    Finder chip(String label) => find.widgetWithText(ChoiceChip, label);
+    bool selected(String label) =>
+        tester.widget<ChoiceChip>(chip(label)).selected;
+    final results = find.textContaining('目前 2 項');
+    await tester.scrollUntilVisible(
+      chip('飲品'),
+      150,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(selected('全部'), isTrue);
+    expect(results, findsOneWidget);
+    await tester.tap(chip('飲品'));
+    await tester.pumpAndSettle();
+    expect(selected('飲品'), isTrue);
+    expect(selected('全部'), isFalse);
+    expect(find.textContaining('目前 1 項'), findsOneWidget);
+    await tester.tap(chip('全部'));
+    await tester.pumpAndSettle();
+    expect(selected('全部'), isTrue);
+    expect(results, findsOneWidget);
+  });
+
+  testWidgets('stop reading stays enabled during App playback', (tester) async {
+    final speaker = _HeldMenuSpeaker();
+    await open(tester, FakeMenuReader()..document = sampleMenu(), speaker);
+    await read(tester);
+    final stop = find.widgetWithText(OutlinedButton, '停止 App 朗讀');
+    expect(tester.widget<OutlinedButton>(stop).onPressed, isNull);
+    final voice = find.byKey(const ValueKey('voice-menu-search'));
+    await tester.scrollUntilVisible(
+      voice,
+      150,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(voice);
+    await tester.pumpAndSettle();
+    expect(speaker.utterances.single, contains('牛腩飯'));
+    expect(tester.widget<OutlinedButton>(stop).onPressed, isNotNull);
+    await tester.tap(stop);
+    await tester.pumpAndSettle();
+    expect(speaker.finished.isCompleted, isTrue);
+    expect(tester.widget<OutlinedButton>(stop).onPressed, isNull);
+  });
+
+  testWidgets('large text keeps guided capture reachable on a small phone', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final reader = FakeMenuReader();
+    await open(
+      tester,
+      reader,
+      MenuTestSpeaker(),
+      generalReading: true,
+      scale: 2,
+    );
+    final guided = find.byKey(const ValueKey('guided-capture-menu'));
+    await tester.ensureVisible(guided);
+    await tester.pumpAndSettle();
+    await tester.tap(guided);
+    await tester.pumpAndSettle();
+    expect(reader.lastSource, MenuImageSource.guided);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('guided capture can cancel, fail and fall back to the camera', (
+    tester,
+  ) async {
+    final reader = FakeMenuReader();
+    await open(tester, reader, MenuTestSpeaker(), generalReading: true);
+    final guided = find.byKey(const ValueKey('guided-capture-menu'));
+    expect(tester.getSemantics(guided).label, contains('語音取景拍攝'));
+    await tester.tap(guided);
+    await tester.pumpAndSettle();
+    expect(reader.lastSource, MenuImageSource.guided);
+    expect(find.text('選取照片'), findsOneWidget);
+    reader.readError = const MenuFailure('語音取景暫時未能使用，請改用一般拍攝或選取照片。');
+    await tester.tap(guided);
+    await tester.pumpAndSettle();
+    expect(
+      tester.getSemantics(find.byKey(const ValueKey('menu-status'))).label,
+      contains('改用一般拍攝'),
+    );
+    reader.readError = null;
+    await read(tester);
+    expect(reader.lastSource, MenuImageSource.camera);
+  });
+
+  testWidgets('guided capture keeps menu mode when retaking', (tester) async {
+    final reader = FakeMenuReader()..document = sampleMenu();
+    await open(tester, reader, MenuTestSpeaker(), generalReading: true);
+    final guided = find.byKey(const ValueKey('guided-capture-menu'));
+    await tester.tap(guided);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('菜單查價'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(guided);
+    await tester.tap(guided);
+    await tester.pumpAndSettle();
+    expect(reader.reads, 2);
+    expect(reader.lastSource, MenuImageSource.guided);
+    expect(find.text('返回文字結果'), findsOneWidget);
+    expect(find.byKey(const ValueKey('scan-menu')), findsOneWidget);
+  });
+
+  testWidgets('only guided capture sends voice settings to iOS', (
+    tester,
+  ) async {
+    const channel = MethodChannel('pathguide.test.guided');
+    final calls = <MethodCall>[];
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final reader = NativeMenuReader(
+      channel: channel,
+      includeGeneral: true,
+      settings: AppSettings.memory(
+        language: AppLanguage.english,
+        speed: SpeechSpeed.fast,
+      ),
+    );
+    addTearDown(reader.dispose);
+    for (final source in MenuImageSource.values) {
+      await reader.read(source, onRecognizing: () {});
+      expect(calls.last.method, 'readMenu');
+      final args = calls.last.arguments as Map;
+      expect(args['source'], source.name);
+      expect(args['includeGeneral'], true);
+      final guided = source == MenuImageSource.guided;
+      expect(args['english'], guided ? true : null);
+      expect(args['speechRate'], guided ? SpeechSpeed.fast.rate : null);
+    }
+  }, variant: const TargetPlatformVariant({TargetPlatform.iOS}));
+
   testWidgets(
     'general reading keeps partial regions and switches modes without retaking',
     (tester) async {
@@ -141,6 +313,13 @@ void main() {
 
       await read(tester);
       expect(speaker.utterances, isEmpty);
+      final status = tester.getSemantics(
+        find.byKey(const ValueKey('menu-status')),
+      );
+      expect(status.label, contains('辨識完成'));
+      expect(status.label, contains('部分文字'));
+      expect(status.label, contains('次序待核對'));
+      expect(status.label, isNot(contains('Exit A')));
       expect(find.text('版面次序待核對，請逐區閱讀。'), findsOneWidget);
       expect(find.text('可能只讀到部分文字，可查看現有內容或重拍。'), findsOneWidget);
       await tap('Exit A');
@@ -200,6 +379,63 @@ void main() {
       expect(find.text('牛腩飯 \$48'), findsOneWidget);
       expect(find.text('叉燒飯 \$45'), findsNothing);
       await tester.pumpWidget(const SizedBox());
+    },
+  );
+  testWidgets(
+    'VoiceOver reads unpaired amounts only on request, after a warning',
+    (tester) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(
+            accessibleNavigation: true,
+            supportsAnnounce: true,
+          );
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      MenuLine row(String text, double x, {double y = .1}) => MenuLine(
+        text: text,
+        page: 1,
+        left: x,
+        top: y,
+        width: .15,
+        height: .03,
+        confidence: .95,
+      );
+      final reader = FakeMenuReader()
+        ..document = parseMenu([
+          row('牛腩飯', .1),
+          row(r'$48', .4),
+          row(r'$62', .7),
+          row(r'$99', .4, y: .2),
+        ], pages: 1);
+      final speaker = MenuTestSpeaker();
+      await open(tester, reader, speaker);
+      await read(tester);
+      tester.takeAnnouncements();
+      final voice = find.byKey(const ValueKey('voice-menu-search'));
+      await tester.ensureVisible(voice);
+      await tester.tap(voice);
+      await tester.pumpAndSettle();
+      final first = tester.takeAnnouncements().single.message;
+      expect(first, contains('未能確認價錢'));
+      expect(first, isNot(contains(r'$')));
+      final review = find.text('讀出同一行嘅價錢標記');
+      await tester.scrollUntilVisible(
+        review.hitTestable(),
+        100,
+        scrollable: find.byType(Scrollable).first,
+        maxScrolls: 10,
+      );
+      await tester.pumpAndSettle();
+      expect(tester.getSemantics(review).label, contains('牛腩飯'));
+      await tester.tap(review);
+      await tester.pumpAndSettle();
+      final context = tester.takeAnnouncements().single.message;
+      expect(context, startsWith('未能確認價錢'));
+      expect(context, contains(r'$48'));
+      expect(context, contains(r'$62'));
+      expect(context, isNot(contains(r'$99')));
+      expect(speaker.utterances, isEmpty);
     },
   );
   testWidgets('online speech fallback asks first and can be refused', (
@@ -312,8 +548,12 @@ void main() {
       expect(speaker.utterances.length, 1);
       final late = Completer<String?>();
       reader.speechFuture = late.future;
-      await tester.tap(find.byKey(const ValueKey('voice-menu-search')));
+      final voice = find.byKey(const ValueKey('voice-menu-search'));
+      await Scrollable.ensureVisible(tester.element(voice), alignment: .5);
+      await tester.pumpAndSettle();
+      await tester.tap(voice);
       await tester.pump();
+      expect(reader.listens, 2);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);

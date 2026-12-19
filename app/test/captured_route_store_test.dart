@@ -135,6 +135,38 @@ void main() {
   Matcher failure(RouteProblem problem) =>
       isA<RouteStoreFailure>().having((e) => e.problem, 'problem', problem);
 
+  test(
+    'single media reads verify every encrypted file against the catalog',
+    () async {
+      final saved = await put();
+      final id = saved.document.id;
+      final sha = saved.document.views.first.featureSha!;
+      Future<List<int>> read() => testStore.readMedia(id, saved.version, sha);
+      await expectLater(
+        testStore.readMedia(id, saved.version, 'missing'),
+        throwsA(failure(RouteProblem.notFound)),
+      );
+      final files = await testStore.directory
+          .list(recursive: true)
+          .where(
+            (f) =>
+                f is File &&
+                f.path.endsWith('.enc') &&
+                f.uri.pathSegments.last != 'catalog.enc',
+          )
+          .cast<File>()
+          .toList();
+      expect(files, hasLength(3)); // version, image and feature
+      for (final file in files) {
+        final original = await file.readAsBytes();
+        // Trailing whitespace leaves the encrypted JSON valid but changes its hash.
+        await file.writeAsBytes([...original, 32]);
+        await expectLater(read(), throwsA(failure(RouteProblem.corrupt)));
+        await file.writeAsBytes(original);
+      }
+      expect(await read(), capturedMedia()[sha]);
+    },
+  );
   test('batch feature read returns only requested immutable blobs and still verifies images', () async {
     final saved = await put();
     final doc = capturedDocument();

@@ -1,0 +1,24 @@
+{
+  "dateHongKong": "2026-12-13",
+  "scope": "Expose local feedback storage, location inclusion and service availability",
+  "checks": {
+    "feedback_flow_test.dart": 4
+  },
+  "integratedWorkspace": "Outdoor facing, menu prices, local feedback, recognition and mall retry tested together",
+  "integratedChecks": {
+    "flutter analyze --no-pub": "passed",
+    "flutter test --no-pub --dart-define=SCENE_DESCRIPTION_ENABLED=true --reporter expanded": {
+      "passed": 719,
+      "skipped": 0
+    },
+    "flutter build ios --simulator --no-pub --dart-define=SCENE_DESCRIPTION_ENABLED=true": "passed with flutter_tts Swift Package Manager compatibility warning"
+  },
+  "syntheticCoverage": [
+    "The saved message is a live region and indicates when a location is included. Coordinates inherited by announcements can be reviewed.",
+    "Without a transport there is no send action. A fake transport covers confirmation, cancellation, failure and retry."
+  ],
+  "limitations": [
+    "No physical device installation, human VoiceOver or field acceptance.",
+    "No production transport or real submission was tested."
+  ]
+}

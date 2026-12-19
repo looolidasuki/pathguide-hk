@@ -1,6 +1,13 @@
 import 'dart:math' as math;
 import 'dart:ui' show Offset, Rect, Size;
 
+/// Native vision payloads may encode numeric fields as integers or doubles.
+int? parseVisionInt(Object? value) =>
+    value is num && value.isFinite ? value.round() : null;
+
+double? parseVisionDouble(Object? value) =>
+    value is num ? value.toDouble() : null;
+
 /// 一个检测结果。坐标是**归一化的 YOLO 格式**（中心点 + 宽高），取值 [0, 1]。
 ///
 /// 用归一化坐标而非像素：它与帧分辨率解耦，因此原生侧不需要知道显示尺寸、
@@ -32,30 +39,18 @@ class Detection {
 
   static Detection? fromMap(Object? raw) {
     if (raw is! Map) return null;
-    final id = _asInt(raw['id']);
-    final score = _asDouble(raw['score']);
-    final cx = _asDouble(raw['cx']);
-    final cy = _asDouble(raw['cy']);
-    final w = _asDouble(raw['w']);
-    final h = _asDouble(raw['h']);
+    final id = parseVisionInt(raw['id']);
+    final score = parseVisionDouble(raw['score']);
+    final cx = parseVisionDouble(raw['cx']);
+    final cy = parseVisionDouble(raw['cy']);
+    final w = parseVisionDouble(raw['w']);
+    final h = parseVisionDouble(raw['h']);
     if (id == null || score == null || cx == null || cy == null ||
         w == null || h == null) {
       return null;
     }
     if (score.isNaN || cx.isNaN || cy.isNaN || w.isNaN || h.isNaN) return null;
     return Detection(id: id, score: score, cx: cx, cy: cy, w: w, h: h);
-  }
-
-  static int? _asInt(Object? v) {
-    if (v is int) return v;
-    if (v is double && v.isFinite) return v.round();
-    return null;
-  }
-
-  static double? _asDouble(Object? v) {
-    if (v is double) return v;
-    if (v is int) return v.toDouble();
-    return null;
   }
 
   @override

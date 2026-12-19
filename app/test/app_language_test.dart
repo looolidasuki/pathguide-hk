@@ -15,6 +15,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('translates frame regions in automatic speech and manual summaries', () {
+    expect(
+      appText('辨識到：畫面左邊，垃圾桶、畫面右邊，垃圾桶', AppLanguage.english),
+      'Detected: Left of frame, bin, Right of frame, bin',
+    );
+  });
   test('language persists independently of thresholds and speed', () async {
     SharedPreferences.setMockInitialValues({});
     final settings = await AppSettings.load();

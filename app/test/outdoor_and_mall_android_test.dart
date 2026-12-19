@@ -28,9 +28,11 @@ void main() {
     );
     await tester.pump();
 
+    expect(find.text('用已錄商場路網搵舖，或者由同行者錄路。'), findsOneWidget);
+    await tester.tap(find.text('戶外導航'));
+    await tester.pumpAndSettle();
     expect(find.text('錄製戶外路線'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('商場搵舖'), 200);
-    expect(find.text('商場搵舖'), findsOneWidget);
+    expect(find.text('已錄戶外路線'), findsOneWidget);
   });
 
   testWidgets('default host test stays isolated without Android outdoor/mall entries', (
@@ -48,8 +50,11 @@ void main() {
     );
     await tester.pump();
 
+    expect(find.text('室內導航目前先支援 iPhone。'), findsOneWidget);
+    await tester.tap(find.text('戶外導航'));
+    await tester.pumpAndSettle();
     expect(find.text('錄製戶外路線'), findsNothing);
-    expect(find.text('商場搵舖'), findsNothing);
+    expect(find.text('已錄戶外路線'), findsNothing);
   });
 
   testWidgets('Android OutdoorRecordingMap renders offline CustomPaint canvas once GPS fix arrives', (

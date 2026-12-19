@@ -41,12 +41,10 @@ class RouteGeometry {
   }
 
   double align(Coordinate p, double minimum) {
-    final candidates = projections(p)
+    final match = projections(p)
         .where((c) => c.along >= minimum - 2)
-        .toList();
-    return candidates.isEmpty
-        ? minimum
-        : math.max(minimum, candidates.first.along);
+        .firstOrNull;
+    return match == null ? minimum : math.max(minimum, match.along);
   }
 }
 
@@ -109,6 +107,18 @@ class RouteProgress {
   }
 
   String get instruction => _text(stepIndex);
+  String? get turnPrompt {
+    final next = stepIndex + 1;
+    if (next >= starts.length) return null;
+    final confirmed = nextDistance <= rules.nearNotice
+        ? _nearEvidence >= 2
+        : nextDistance <= rules.advanceNotice &&
+              _announced.contains('$next:advance');
+    return confirmed ? _turnText(next) : null;
+  }
+
+  String _turnText(int next) => '約 ${nextDistance.round()} 米後，${_text(next)}';
+
   void resetEvidence() {
     _nextEvidence = _nearEvidence = _arrivalEvidence = _offEvidence = 0;
     _offSince = null;
@@ -140,14 +150,13 @@ class RouteProgress {
     }
     _offSince = null;
     _offEvidence = 0;
-    final local = candidates
+    final selected = candidates
         .where((p) => p.along >= along - 20 && p.along <= along + 120)
-        .toList();
-    if (local.isEmpty) {
+        .firstOrNull;
+    if (selected == null) {
       resetEvidence();
       return const ProgressUpdate(uncertain: true);
     }
-    final selected = local.first;
     final ambiguous = candidates.any(
       (p) =>
           (p.along - selected.along).abs() > 40 &&
@@ -190,9 +199,7 @@ class RouteProgress {
       if (nextDistance <= rules.nearNotice &&
           fix.accuracy <= rules.nearAccuracy) {
         if (++_nearEvidence >= 2 && _announced.add('$next:near')) {
-          return ProgressUpdate(
-            message: '約 ${nextDistance.round()} 米後，${_text(next)}',
-          );
+          return ProgressUpdate(message: _turnText(next));
         }
       } else {
         _nearEvidence = 0;
@@ -201,9 +208,7 @@ class RouteProgress {
           nextDistance <= rules.advanceNotice &&
           starts[next] - starts[stepIndex] > rules.advanceNotice &&
           _announced.add('$next:advance')) {
-        return ProgressUpdate(
-          message: '約 ${nextDistance.round()} 米後，${_text(next)}',
-        );
+        return ProgressUpdate(message: _turnText(next));
       }
     }
     return const ProgressUpdate();

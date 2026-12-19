@@ -1,0 +1,12 @@
+{
+  "date": "2026-12-14",
+  "base": "8cc7759",
+  "scope": "Stationary depth trial, object mode only",
+  "trial_boundary_metres_inclusive": 1.0,
+  "simulated_checks": ["stable fourth object read first", "unknown range preserved", "reordering", "overlap cancels old speech", "expiry", "1.01 vs 1.00 before rounding", "accessibility channel without duplicate app speech"],
+  "flutter_test_no_pub": {"passed": 757, "skipped": 8, "failed": 0},
+  "flutter_analyze_depth_and_ui_test": "passed",
+  "flutter_build_ios_simulator_debug_no_pub": "passed",
+  "pending": ["device alignment", "ruler validation", "VoiceOver"],
+  "collision_warning": false
+}

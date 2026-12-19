@@ -5,12 +5,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pathguide/route_memory/route_observation_source.dart';
 import 'package:pathguide/scene/scene_backend.dart';
-import 'package:pathguide/scene/scene_controller.dart';
-import 'package:pathguide/scene/scene_page.dart';
 import 'package:pathguide/settings/app_settings.dart';
 import 'package:pathguide/tts/announcer.dart';
 import 'package:pathguide/tts/speech_coordinator.dart';
 
+import 'legacy/scene_controller.dart';
+import 'legacy/scene_page.dart';
 import 'route_camera_fixture.dart';
 
 const good = '畫面左邊有張木枱。中間見到一道門，右邊有張凳。';
@@ -82,6 +82,7 @@ class WidgetSource extends RouteObservationSource {
   Future<RouteCaptureStatus> start({
     required String routeId,
     required int routeVersion,
+    bool trackWalking = false,
   }) async => RouteCaptureStatus.running;
   @override
   Future<RouteCaptureResult> capture() async => RouteCaptureResult(

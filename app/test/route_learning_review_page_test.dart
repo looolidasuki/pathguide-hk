@@ -4,11 +4,11 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pathguide/route_memory/encrypted_route_store.dart';
-import 'package:pathguide/route_memory/route_learning_review_page.dart';
 import 'package:pathguide/route_memory/route_learning_store.dart';
 
 import 'captured_route_store_test.dart'
     show TestVault, capturedDocument, capturedMedia;
+import 'legacy/route_learning_review_page.dart';
 
 void main() {
   for (final english in [false, true]) {

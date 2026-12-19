@@ -1,4 +1,4 @@
-const menuParserVersion = '2026-10-23.phone-pairing.1';
+const menuParserVersion = '2026-12-13.phone-pairing.2';
 
 class MenuLine {
   const MenuLine({
@@ -30,10 +30,14 @@ class MenuEntry {
     required this.section,
     required this.page,
     required this.uncertain,
+    this.unpairedPrices = const [],
   });
   final String text, section;
   final int page;
   final bool uncertain;
+  // Available for manual review only. Never put these in searchable dish text
+  // or auto-read them as a price for this dish.
+  final List<String> unpairedPrices;
   List<String> get prices =>
       pricePattern.allMatches(text).map((m) => m.group(0)!.trim()).toList();
   String get name {
@@ -52,9 +56,10 @@ final pricePattern = RegExp(
   r'(?:HK\s*[\$＄﹩]|港幣\s*|[\$＄﹩])\s*\d+(?:[.,]\d{1,2})?(?:\s*(?:起|元|圓|蚊))?|\d+(?:[.,]\d{1,2})?\s*(?:元|圓|蚊)',
   caseSensitive: false,
 );
+final _priceSpacing = RegExp(r'[\s.．…]');
 bool _priceOnly(String s) =>
-    s.replaceAll(pricePattern, '').replaceAll(RegExp(r'[\s.．…]'), '').isEmpty &&
-    pricePattern.hasMatch(s);
+    pricePattern.hasMatch(s) &&
+    s.replaceAll(pricePattern, '').replaceAll(_priceSpacing, '').isEmpty;
 
 class MenuDocument {
   const MenuDocument({
@@ -141,13 +146,11 @@ MenuDocument parseMenu(
       .where(
         (l) =>
             l.text.isNotEmpty &&
-            [
-              l.left,
-              l.top,
-              l.width,
-              l.height,
-              l.confidence,
-            ].every((v) => v.isFinite) &&
+            l.left.isFinite &&
+            l.top.isFinite &&
+            l.width.isFinite &&
+            l.height.isFinite &&
+            l.confidence.isFinite &&
             l.width > 0 &&
             l.height > 0,
       )
@@ -167,11 +170,11 @@ MenuDocument parseMenu(
       .toList();
   final cleaned = _removeCoveredMenuFragments(canonical);
   final lines = _joinMenuFragments(_joinPriceFragments(cleaned));
-  final priceColumns = _menuPriceColumns(lines);
-  final paired = <MenuLine, String>{};
-  final consumed = <MenuLine>{};
+  final pricesOnly = lines.where((line) => _priceOnly(line.text)).toSet();
+  final priceColumns = _menuPriceColumns(pricesOnly);
+  final priceCandidates = <MenuLine, List<MenuLine>>{};
   // Pair only a price to its single unambiguous neighbouring text on the left.
-  for (final price in lines.where((l) => _priceOnly(l.text))) {
+  for (final price in pricesOnly) {
     bool sameRow(MenuLine l) =>
         (price.top + price.height / 2 - l.top - l.height / 2).abs() <=
         (price.height > l.height ? price.height : l.height) * 0.6;
@@ -187,7 +190,6 @@ MenuDocument parseMenu(
                 price,
                 priceColumns[price.page] ?? const [],
               ) &&
-              !_priceOnly(l.text) &&
               !pricePattern.hasMatch(l.text) &&
               !RegExp(r'^(?:[A-Z]|價錢辨識有分歧.*)$').hasMatch(l.text.trim()) &&
               (price.left - l.left - l.width) >= -0.01 &&
@@ -214,10 +216,9 @@ MenuDocument parseMenu(
                     _numbered(n.text) &&
                     (n.left - l.left).abs() < .06 &&
                     (n.top - l.top).abs() < l.height * 2.5 &&
-                    !lines.any(
+                    !pricesOnly.any(
                       (p) =>
                           p.page == n.page &&
-                          _priceOnly(p.text) &&
                           p.left > n.left + n.width &&
                           (p.top + p.height / 2 - n.top - n.height / 2).abs() <
                               n.height * .6,
@@ -225,11 +226,31 @@ MenuDocument parseMenu(
               ),
         )
         .toList();
-    if (candidates.length == 1 && !paired.containsKey(candidates.single)) {
-      paired[candidates.single] = '${candidates.single.text} ${price.text}';
-      consumed.add(price);
+    if (candidates.length == 1) {
+      (priceCandidates[candidates.single] ??= []).add(price);
     }
   }
+  // Check the reverse association before consuming anything. Separate amounts
+  // beside a dish can be unlabelled size options or competing OCR readings.
+  final paired = <MenuLine, String>{};
+  final unpaired = <MenuLine, List<String>>{};
+  final consumed = <MenuLine>{};
+  for (final MapEntry(key: dish, value: prices) in priceCandidates.entries) {
+    final amounts = prices
+        .expand((price) => pricePattern.allMatches(price.text))
+        .map((match) => match.group(0)!.trim())
+        .toList();
+    if (prices.length != 1 || amounts.length != 1) {
+      unpaired[dish] = List.unmodifiable(amounts);
+      continue;
+    }
+    paired[dish] = '${dish.text} ${prices.single.text}';
+    consumed.add(prices.single);
+  }
+  bool uncertain(MenuLine line) =>
+      line.confidence < .5 ||
+      (priceCandidates[line]?.any((price) => price.confidence < .5) ?? false);
+
   final grouped = <MenuLine, MenuEntry>{};
   for (final title in lines) {
     final groupName = _groupName(title.text);
@@ -265,7 +286,7 @@ MenuDocument parseMenu(
                   l.top > title.top + title.height &&
                   l.top < bottom &&
                   l.left < .68 &&
-                  !_priceOnly(l.text) &&
+                  !pricesOnly.contains(l) &&
                   !RegExp(r'^[A-Z]$').hasMatch(l.text),
             )
             .toList()
@@ -297,7 +318,7 @@ MenuDocument parseMenu(
       text: '$groupName。$description。${details.map((l) => l.text).join('。')}',
       section: groupName,
       page: title.page,
-      uncertain: [title, ...options, ...details].any((l) => l.confidence < .5),
+      uncertain: [title, ...options, ...details].any(uncertain),
     );
     consumed.addAll([...options, ...details]);
   }
@@ -349,9 +370,10 @@ MenuDocument parseMenu(
     result.add(
       MenuEntry(
         text: paired[line] ?? line.text,
-        section: _priceOnly(line.text) ? '未分類文字' : sections[key] ?? '未分類文字',
+        unpairedPrices: unpaired[line] ?? const [],
+        section: pricesOnly.contains(line) ? '未分類文字' : sections[key] ?? '未分類文字',
         page: line.page,
-        uncertain: line.confidence < 0.5,
+        uncertain: uncertain(line),
       ),
     );
   }
@@ -558,13 +580,11 @@ List<MenuLine> _removeCoveredMenuFragments(List<MenuLine> lines) {
 // Infer repeated price columns, instead of assuming every menu has two columns.
 // At least three distinct rows establish a column; a single shared/bracketed
 // price cannot create a boundary. The raw OCR remains unchanged.
-Map<int, List<List<MenuLine>>> _menuPriceColumns(List<MenuLine> lines) {
+Map<int, List<List<MenuLine>>> _menuPriceColumns(Iterable<MenuLine> lines) {
   final result = <int, List<List<MenuLine>>>{};
   for (final page in lines.map((l) => l.page).toSet()) {
-    final amounts =
-        lines.where((l) => l.page == page && _priceOnly(l.text)).toList()..sort(
-          (a, b) => (a.left + a.width / 2).compareTo(b.left + b.width / 2),
-        );
+    final amounts = lines.where((l) => l.page == page).toList()
+      ..sort((a, b) => (a.left + a.width / 2).compareTo(b.left + b.width / 2));
     final groups = <List<MenuLine>>[];
     for (final value in amounts) {
       final centre = value.left + value.width / 2;

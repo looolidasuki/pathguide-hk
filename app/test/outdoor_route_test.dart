@@ -168,29 +168,136 @@ void main() {
     );
   });
 
-  test('manual pause freezes timer, invalidates mark and resumes into a new segment', () {
+  test('a stationary pause keeps a single replayable track without counting the wait', () {
+    for (var i = 0; i <= 12; i++) {
+      record(i, i * 2, 0);
+    }
+    final pending = recorder.makeMark(OutdoorMarkKind.text, elapsed(12))!;
+    recorder.pause(elapsed(13));
+    final before = recorder.finish(elapsed(13));
+    recorder.resume(elapsed(80));
+    record(81, 24, 0, speed: 0);
+    expect(recorder.currentPosition, isNull);
+    expect(recorder.makeMark(OutdoorMarkKind.steps, elapsed(81)), isNull);
+    record(82, 25, 0, speed: 0);
+    expect(recorder.state, OutdoorRecordingState.recording);
+    expect(recorder.distance, before.distance);
+    expect(recorder.pointCount, before.pointCount);
+    expect(
+      recorder.addMark(pending, elapsed(82), text: '舊位置'),
+      OutdoorMarkResult.noPosition,
+    );
+    final mark = recorder.makeMark(OutdoorMarkKind.steps, elapsed(82))!;
+    expect(recorder.addMark(mark, elapsed(82)), OutdoorMarkResult.added);
+    for (var i = 1; i <= 12; i++) {
+      record(82 + i, 24 + i * 2, 0);
+    }
+    final track = recorder.finish(elapsed(94));
+    expect(track.elapsed, elapsed(25));
+    expect(track.segments, hasLength(1));
+    expect(track.marks.single.segment, 0);
+    expect(track.distance, closeTo(46, 3));
+    expect(track.draftReason, isNull);
+    expect(OutdoorReplay(OutdoorTrack.fromMap(track.toMap())).along, 0);
+  });
+
+  test('a different location stays paused until the user retries or saves the original walk', () {
+    for (var i = 0; i <= 15; i++) {
+      record(i, i * 2, 0);
+    }
+    recorder.pause(elapsed(16));
+    final original = recorder.finish(elapsed(16));
+    expect(original.draftReason, isNull);
+    recorder.resume(elapsed(21));
+    record(22, 120, 0, speed: 0);
+    expect(recorder.manuallyPaused, isTrue);
+    record(23, 30, 0, speed: 0);
+    record(24, 30, 0, speed: 0);
+    expect(recorder.finish(elapsed(24)).toMap(), original.toMap());
+    recorder.resume(elapsed(25));
+    record(26, 30, 0, speed: 0);
+    record(27, 30, 0, speed: 0);
+    expect(recorder.state, OutdoorRecordingState.recording);
+    expect(recorder.finish(elapsed(28)).draftReason, isNull);
+  });
+
+  test('cached, moving, repeated or inaccurate fixes cannot certify the pause position', () {
+    record(0, 0, 0);
+    recorder.pause(elapsed(1));
+    recorder.resume(elapsed(20));
+    recorder.fix(fix(19, 0, 0, received: 21, speed: 0), elapsed(21), at(21));
+    record(22, 0, 0, speed: 0);
+    record(22, 0, 0, speed: 0);
+    expect(recorder.currentPosition, isNull);
+    record(23, 1, 0, speed: 1.5);
+    record(24, 2, 0, speed: 0);
+    expect(recorder.currentPosition, isNull);
+    record(25, 2, 0, accuracy: 45);
+    record(26, 2, 0, speed: 0);
+    expect(recorder.currentPosition, isNull);
+    record(27, -2, 0, speed: 0);
+    expect(recorder.currentPosition, isNull);
+    record(28, -2, 0, speed: 0);
+    expect(recorder.state, OutdoorRecordingState.recording);
+    expect(recorder.finish(elapsed(29)).hasGap, isFalse);
+  });
+
+  test('timeout, background and permission changes cancel the check without losing the saved part', () {
     record(0, 0, 0);
     record(3, 6, 0);
     record(6, 12, 0);
-    final pending = recorder.makeMark(OutdoorMarkKind.text, elapsed(6))!;
     recorder.pause(elapsed(7));
-    record(10, 20, 0);
-    expect(recorder.elapsedAt(elapsed(20)), elapsed(7));
-    expect(recorder.makeMark(OutdoorMarkKind.steps, elapsed(20)), isNull);
-    recorder.resume(elapsed(21));
-    record(22, 120, 0);
-    record(25, 126, 0);
-    record(28, 132, 0);
-    expect(
-      recorder.addMark(pending, elapsed(28), text: '舊位置'),
-      OutdoorMarkResult.noPosition,
-    );
-    final track = recorder.finish(elapsed(31));
-    expect(track.elapsed, elapsed(17));
-    expect(track.segments.map((segment) => segment.length), [2, 2]);
-    expect(track.distance, closeTo(12, 0.1));
-    expect(track.draftReason, OutdoorDraftReason.gap);
+    final original = recorder.finish(elapsed(7));
+    recorder.resume(elapsed(8));
+    record(22, 12, 0, speed: 0);
+    // A fix arriving at timeout must not start a new segment.
+    record(23, 12, 0, speed: 0);
+    expect(recorder.manuallyPaused, isTrue);
+    recorder.resume(elapsed(24));
+    record(25, 12, 0, speed: 0);
+    recorder.background();
+    expect(recorder.manuallyPaused, isTrue);
+    recorder.resume(elapsed(26));
+    record(27, 12, 0, speed: 0);
+    expect(recorder.currentPosition, isNull);
+    recorder.unavailable(permission: true);
+    expect(recorder.state, OutdoorRecordingState.permission);
+    record(28, 12, 0, speed: 0);
+    expect(recorder.finish(elapsed(28)).toMap(), original.toMap());
+    recorder.resume(elapsed(29));
+    record(30, 12, 0, speed: 0);
+    expect(recorder.currentPosition, isNull);
+    record(31, 12, 0, speed: 0);
+    expect(recorder.state, OutdoorRecordingState.recording);
+    expect(recorder.finish(elapsed(31)).hasGap, isFalse);
   });
+
+  test(
+    'manual pause with no fresh reference must keep the new segment separate',
+    () {
+      record(0, 0, 0);
+      record(3, 6, 0);
+      record(6, 12, 0);
+      final pending = recorder.makeMark(OutdoorMarkKind.text, elapsed(6))!;
+      recorder.pause(elapsed(12));
+      record(14, 20, 0);
+      expect(recorder.elapsedAt(elapsed(20)), elapsed(12));
+      expect(recorder.makeMark(OutdoorMarkKind.steps, elapsed(20)), isNull);
+      recorder.resume(elapsed(21));
+      record(22, 120, 0);
+      record(25, 126, 0);
+      record(28, 132, 0);
+      expect(
+        recorder.addMark(pending, elapsed(28), text: '舊位置'),
+        OutdoorMarkResult.noPosition,
+      );
+      final track = recorder.finish(elapsed(31));
+      expect(track.elapsed, elapsed(22));
+      expect(track.segments.map((segment) => segment.length), [2, 2]);
+      expect(track.distance, closeTo(12, 0.1));
+      expect(track.draftReason, OutdoorDraftReason.gap);
+    },
+  );
 
   test('loss, expired updates, background and authorization split the recorded trail', () {
     record(0, 0, 0);
@@ -232,6 +339,78 @@ void main() {
     );
 
     setUp(() => replay = OutdoorReplay(cornerRoute()));
+
+    test('a queued fix is ignored for recording but withdraws replay guidance', () {
+      record(0, 0, 0);
+      walk(0, 0, 0, speed: 0);
+      expect(replay.canCheckFacing(elapsed(0)), isTrue);
+      final delayed = fix(1, 5, 0, received: 7);
+      recorder.fix(delayed, elapsed(7), at(7));
+      replay.fix(delayed, elapsed(7), at(7));
+      expect(recorder.currentPosition?.time, at(0));
+      expect(recorder.state, OutdoorRecordingState.recording);
+      expect(recorder.hasGap, isFalse);
+      expect(replay.state, OutdoorReplayState.weak);
+      expect(replay.canCheckFacing(elapsed(7)), isFalse);
+      walk(8, 0, 0, speed: 0);
+      expect(replay.canCheckFacing(elapsed(8)), isTrue);
+    });
+
+    test('reacquiring the start replaces both position and accuracy', () {
+      walk(0, -5, 0, speed: 0);
+      replay.tick(elapsed(8));
+      expect(replay.state, OutdoorReplayState.weak);
+      walk(9, 0, 0, accuracy: 10, speed: 0);
+      walk(12, 6, 0);
+      expect(replay.state, OutdoorReplayState.checkingDirection);
+      expect(replay.along, 0);
+      walk(15, 11, 0);
+      expect(replay.state, OutdoorReplayState.following);
+      expect(replay.along, closeTo(11, 0.1));
+    });
+
+    test(
+      'a start bearing checks phone alignment without advancing GPS progress',
+      () {
+        expect(replay.startFacing(0, elapsed(0)), isNull);
+        walk(1, 0, 0, speed: 0);
+        expect(replay.startFacing(355, elapsed(1)), OutdoorFacing.right);
+        expect(replay.startFacing(180, elapsed(1)), OutdoorFacing.left);
+        expect(replay.startFacing(270, elapsed(1)), OutdoorFacing.opposite);
+        expect(replay.startFacing(90, elapsed(1)), OutdoorFacing.aligned);
+        expect(replay.state, OutdoorReplayState.checkingDirection);
+        expect(replay.along, 0);
+        expect(replay.nextTurn, isNull);
+        expect(replay.startFacing(90, elapsed(7)), isNull);
+        walk(8, 8, 0, course: 90);
+        expect(replay.state, OutdoorReplayState.following);
+        expect(replay.startFacing(180, elapsed(8)), isNull);
+      },
+    );
+
+    test('uncertain start geometry, movement and poor or withdrawn fixes suppress facing', () {
+      for (final track in [
+        routeWith([(0, 0), (6, 0), (6, 8), (6, 20)]),
+        routeWith([(0, 0), (3, 0), (4, 0), (4, 20)]),
+        cornerRoute(accuracy: 12),
+      ]) {
+        replay = OutdoorReplay(track);
+        walk(1, 0, 0, speed: 0);
+        expect(replay.startFacing(0, elapsed(1)), isNull);
+      }
+      replay = OutdoorReplay(cornerRoute());
+      walk(1, 0, 0, speed: 1.5);
+      expect(replay.canCheckFacing(elapsed(1)), isFalse);
+      walk(2, 0, 0, speed: 0, accuracy: 9);
+      expect(replay.canCheckFacing(elapsed(2)), isFalse);
+      walk(3, 0, 0, speed: 0);
+      for (final invalid in [double.nan, -1.0, 360.0, 61.0, 240.0]) {
+        expect(replay.startFacing(invalid, elapsed(3)), isNull);
+      }
+      expect(replay.startFacing(0, elapsed(3)), OutdoorFacing.right);
+      replay.suspend(OutdoorReplayState.paused);
+      expect(replay.startFacing(0, elapsed(4)), isNull);
+    });
 
     test('wrong start and wrong direction cannot start progress', () {
       walk(1, 25, 0);

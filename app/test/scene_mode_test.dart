@@ -136,6 +136,91 @@ class H {
 }
 
 void main() {
+  testWidgets(
+    'scene voice failure permits local speech and retains the visible text',
+    (tester) async {
+      final h = H(tester);
+      addTearDown(h.c.dispose);
+      h.v.hold = true;
+      h.c.setAutomatic(true);
+      await h.frames(5);
+      h.b.finish();
+      await tester.pump();
+      expect(h.c.allowsObjectSpeech, isFalse);
+      h.v.wait!.completeError(const SceneFailure('speech-unavailable'));
+      await tester.pump();
+      expect(h.c.text, overview);
+      expect(h.c.allowsObjectSpeech, isTrue);
+      expect(h.captures, 1);
+      h.c.dispose();
+    },
+  );
+
+  testWidgets(
+    'a turn with no new stable view eventually releases object speech',
+    (tester) async {
+      final h = H(tester);
+      addTearDown(h.c.dispose);
+      h.c.setAutomatic(true);
+      await h.frames(5);
+      h.b.finish();
+      await tester.pump();
+      expect(h.c.allowsObjectSpeech, isFalse);
+      await h.frames(40, yaw: 55, rate: 2);
+      expect(h.c.text, isNull);
+      expect(h.c.allowsObjectSpeech, isTrue);
+      expect(h.captures, 1);
+      h.c.dispose();
+    },
+  );
+
+  testWidgets(
+    'stopping while analysis is pending releases objects and ignores a late reply',
+    (tester) async {
+      final h = H(tester);
+      addTearDown(h.c.dispose);
+      h.c.setAutomatic(true);
+      await h.frames(5);
+      expect(h.c.busy, isTrue);
+      h.c.setAutomatic(false);
+      expect(h.c.allowsObjectSpeech, isTrue);
+      await h.frames(40);
+      h.b.finish();
+      await tester.pump();
+      expect(h.c.notice, isNull);
+      expect(h.c.objectFallback, isFalse);
+      expect(h.c.allowsObjectSpeech, isTrue);
+      expect(h.v.said, isEmpty);
+      expect(h.captures, 1);
+      h.c.dispose();
+    },
+  );
+
+  testWidgets(
+    'slow analysis releases object speech until a valid reply, without another photo',
+    (tester) async {
+      final h = H(tester);
+      addTearDown(h.c.dispose);
+      h.c.setAutomatic(true);
+      await h.frames(5);
+      expect(h.c.objectFallback, isFalse);
+      await h.frames(35);
+      expect(h.c.busy, isTrue);
+      expect(h.c.objectFallback, isTrue);
+      expect(h.c.notice, isNotNull);
+      expect(h.captures, 1);
+      h.b.finish();
+      await tester.pump();
+      expect(h.v.said, [overview]);
+      expect(h.c.objectFallback, isFalse);
+      expect(h.c.notice, isNull);
+      await h.frames(40);
+      expect(h.c.objectFallback, isFalse);
+      expect(h.b.modes, ['overview']);
+      h.c.dispose();
+    },
+  );
+
   test('100 request allowance accepted, 101 fails closed', () {
     final values = {
       'count': 32,
@@ -292,6 +377,7 @@ void main() {
       await tester.pump();
       expect(h.c.usageUnknown, isFalse);
       expect(h.c.modeState, SceneModeState.restricted);
+      expect(h.c.allowsObjectSpeech, isTrue);
       expect(h.c.status, contains('0.002139'));
       expect(h.c.diagnostics, contains('停止原因：budget-reserve'));
       await h.frames(40);
@@ -341,10 +427,12 @@ void main() {
       await h.frames(25, contrast: 85);
       expect(h.b.modes.length, 1);
       expect(h.c.speaking, isTrue);
+      expect(h.c.allowsObjectSpeech, isFalse);
       h.v.wait!.complete();
       await tester.pump();
       await h.frame(contrast: 85);
       expect(h.c.modeState, SceneModeState.restricted);
+      expect(h.c.allowsObjectSpeech, isTrue);
       expect(h.c.notice, isNotNull);
       expect(h.b.modes.length, 1);
       h.c.dispose();
@@ -470,6 +558,7 @@ void main() {
           const SceneFailure('unavailable', beforeProvider: true),
         );
         await tester.pump();
+        expect(h.c.allowsObjectSpeech, isTrue);
         if (i < 2) await h.frames(25);
       }
       expect(h.c.automatic, isTrue);
@@ -490,6 +579,7 @@ void main() {
       h.b.pending.last.completeError(const SceneFailure('unavailable'));
       await tester.pump();
       expect(h.c.modeState, SceneModeState.restricted);
+      expect(h.c.allowsObjectSpeech, isTrue);
       expect(h.c.automatic, isTrue);
       expect(h.c.usageUnknown, isTrue);
       await h.frames(40, yaw: 45, contrast: 120);

@@ -1,0 +1,77 @@
+{
+  "receiptType": "android-upstream-sync",
+  "date": "2026-12-19",
+  "branch": "merge/upstream-1.12.2-32",
+  "tag": "v1.12.2+32-android-sync.5",
+  "appVersion": "1.12.2+32",
+  "upstreamRepo": "https://github.com/actiondarr/pathguide.git",
+  "upstreamBranch": "feature/cross-platform-navigation",
+  "upstreamRange": "f9663bb..c0c469858913903866ebdce9e26b63eb24913a10",
+  "upstreamCommitCount": 52,
+  "previousBaseCommit": "ef6162d",
+  "resolvedConflicts": [
+    "app/lib/menu/menu_page.dart",
+    "app/lib/route_memory/route_landmark_client.dart",
+    "app/lib/route_memory/route_learning_store.dart",
+    "app/lib/route_memory/route_observation_source.dart",
+    "app/lib/ui/app_shell.dart",
+    "app/lib/ui/demo_page.dart",
+    "app/test/ios_demo_test.dart",
+    "app/test/legacy/recorded_route_controller.dart",
+    "app/test/legacy/route_journey_page.dart",
+    "app/test/route_learning_store_test.dart",
+    "docs/BACKEND-DESIGN.zh-HK.md",
+    "docs/DATASET-REVIEW.zh-HK.md",
+    "docs/FRONTEND-DESIGN.zh-HK.md"
+  ],
+  "androidFixes": [
+    "Added AppSection.outdoorMenu -> AppSection.navigation back step in AppShell._systemBack",
+    "Enabled Android navigation task introduction in task_introduction.dart",
+    "Moved part 'recognition_diagnostics.dart' before declarations in demo_page.dart and aligned _drawThreshold in recognition_diagnostics.dart",
+    "Fixed Windows path segment check in captured_route_store_test.dart and route_learning_store_test.dart, plus Windows symlink privilege skip",
+    "Updated android_back_test.dart and outdoor_and_mall_android_test.dart for upstream 3-entry home and 2-entry navigation hub",
+    "Updated scripts/apply_android_overlay.ps1 anchors for relocated legacy test files and extracted recognition_diagnostics.dart"
+  ],
+  "verification": {
+    "overlayCheck": {
+      "status": "passed",
+      "readyItems": 142
+    },
+    "flutterAnalyze": {
+      "status": "passed",
+      "issues": 0
+    },
+    "flutterTest": {
+      "status": "passed",
+      "passed": 799,
+      "skipped": 9,
+      "failed": 0,
+      "skipNotes": "8 upstream SCENE_DESCRIPTION_ENABLED tests + 1 Windows symlink privilege test"
+    },
+    "gradleJvmUnitTests": {
+      "status": "passed",
+      "task": ":app:testDebugUnitTest"
+    },
+    "pythonPytest": {
+      "status": "passed",
+      "passed": 511,
+      "skipped": 1,
+      "failed": 0
+    },
+    "backendUnitTests": {
+      "status": "passed",
+      "passed": 66,
+      "failed": 0
+    },
+    "androidDebugApk": {
+      "status": "built",
+      "path": "app/build/app/outputs/flutter-apk/app-debug.apk",
+      "bytes": 293448024,
+      "sha256": "2f130d9cf872ebc72058798d499a61c1b4ebdd94c4beec177d441ae214a5efb2"
+    }
+  },
+  "notVerified": [
+    "No Android physical device connected during this checkpoint",
+    "On-device acceptance pending for updated navigation hub, 3-second frame freshness, F26 outdoor recording/replay, schema-10 mall shop navigation, and TalkBack"
+  ]
+}

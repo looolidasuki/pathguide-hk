@@ -1,0 +1,19 @@
+{
+  "dateHongKong": "2026-12-14",
+  "baseCommit": "8e11b473064d32ac697ece8152aa6dad0548d0bb",
+  "summary": "路線庫及路標候選共用檔案操作和排隊邏輯。候選紀錄核對雜湊及解密沿用同一份密文。",
+  "netProductionLinesRemoved": 10,
+  "netTestLinesAdded": 13,
+  "regressions": [
+    "指向原密文的符號連結被拒，還原正常檔案後可重新讀取。"
+  ],
+  "checks": {
+    "flutterAnalyzeChangedFiles": 4,
+    "scopedStoreTests": 45,
+    "flutterTestsWithSceneDescriptionEnabled": 753,
+    "iOSSimulatorBuild": "passed"
+  },
+  "limitations": [
+    "未安裝 iPhone，真機檔案保護、重開路線及 VoiceOver 待驗。"
+  ]
+}

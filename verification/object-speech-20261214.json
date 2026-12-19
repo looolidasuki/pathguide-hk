@@ -1,0 +1,11 @@
+{
+  "date": "2026-12-14",
+  "base": "813047e",
+  "scope": "Automatic multi-object speech selection and frame summary deduplication",
+  "focused_tests": {"before_failed": 3, "after_passed": 31},
+  "flutter_test_no_pub": {"passed": 754, "skipped": 8, "failed": 0},
+  "flutter_analyze_no_pub": {"changed_files": "clean", "workspace": "two existing brace style hints in untracked recognition_question.dart"},
+  "flutter_build_ios_simulator_debug_no_pub": "passed",
+  "pending": ["physical device", "VoiceOver", "crowded scenes and latency for side objects"],
+  "model_accuracy_evaluated": false
+}

@@ -2,9 +2,11 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/semantics.dart';
 
+import '../ui/screen_reader.dart';
 import '../route_memory/route_observation_source.dart';
+import '../navigation/navigation_help.dart';
+import '../navigation/route_speech.dart';
 import '../settings/app_settings.dart';
 import '../tts/flutter_tts_speaker.dart';
 import 'mall_camera.dart';
@@ -36,7 +38,7 @@ class MallGuidancePage extends StatefulWidget {
 }
 
 class _MallGuidancePageState extends State<MallGuidancePage>
-    with WidgetsBindingObserver {
+    with WidgetsBindingObserver, RouteSpeech<MallGuidancePage> {
   late MallSavedMap _saved = widget.saved;
   late final _navigation = MallNavigation(
     _saved.map,
@@ -46,12 +48,16 @@ class _MallGuidancePageState extends State<MallGuidancePage>
   late final _camera = MallCamera();
   late final Map<String, Uint8List> _references;
   late final Map<String, Uint8List> _entranceImages;
-  late final FlutterTtsSpeaker _speaker;
+  @override
+  late final FlutterTtsSpeaker routeSpeaker;
   late MallCue _displayCue;
   late Timer _timer;
+  bool _helpOpen = false;
+  Future<bool>? _helpStop;
   bool _polling = false, _wasRunning = false, _ending = false, _saving = false;
   String? _walkingStatus, _unsavedClosure;
-  int _speechEpoch = 0;
+  @override
+  bool get speechAllowed => !_helpOpen;
   AppSettings get settings => widget.settings;
   MallShop get shop => _saved.map.shops[widget.shopId]!;
   String t(String zh, String en) => mallText(settings, zh, en);
@@ -76,7 +82,7 @@ class _MallGuidancePageState extends State<MallGuidancePage>
       for (final v in _saved.views)
         if (doorViews.contains(v.viewId)) v.viewId: _saved.media[v.imageSha]!,
     };
-    _speaker = FlutterTtsSpeaker(
+    routeSpeaker = FlutterTtsSpeaker(
       cantoneseOnly: settings.language == AppLanguage.chinese,
       language: settings.language,
       speechRate: settings.speechSpeed.rate,
@@ -94,16 +100,21 @@ class _MallGuidancePageState extends State<MallGuidancePage>
     _timer.cancel();
     _camera.removeListener(_cameraChanged);
     _camera.dispose();
-    _speechEpoch++;
-    unawaited(_speaker.stop());
+    unawaited(stopSpeech());
     super.dispose();
   }
 
   Future<void> _start() async {
+    await _camera.start(_saved.map.id, _saved.version, walking: true);
+    if (!mounted || _ending) return;
+    if (!_camera.running) {
+      final status = mallCameraStatus(settings, _camera.status);
+      if (status != null) await say(status);
+      return;
+    }
     _navigation.seekPosition(restartCamera: true, now: _camera.now);
     _walkingStatus = null;
-    _refresh();
-    await _camera.start(_saved.map.id, _saved.version, walking: true);
+    _refresh(force: true);
   }
 
   void _cameraChanged() {
@@ -121,14 +132,32 @@ class _MallGuidancePageState extends State<MallGuidancePage>
     if (state == AppLifecycleState.resumed &&
         mounted &&
         _displayCue.kind == MallCueKind.cameraPaused) {
-      unawaited(_say(_message(_displayCue)));
+      unawaited(say(_message(_displayCue)));
     }
   }
 
+  String? get _walkingWarning => switch (_walkingStatus) {
+    'denied' => t(
+      '步行訊號未能使用，導航已暫停。請喺設定允許動作與健身，再重新辨認位置，或返回。',
+      'Guidance paused. Allow Motion & Fitness in Settings, then recheck your position, or go back.',
+    ),
+    'unavailable' => t(
+      '步行訊號未能使用，導航已暫停。可暫停再開相機重試，或返回。',
+      'Walking data unavailable. Guidance paused. Restart the camera to retry, or go back.',
+    ),
+    'pending' => t(
+      '等候動作與健身授權，暫時未能導航。',
+      'Waiting for Motion & Fitness permission. Guidance paused.',
+    ),
+    _ => null,
+  };
+
   Future<void> _poll() async {
     if (!mounted || !_camera.running || _ending) return;
-    _navigation.tick(_camera.now);
-    _refresh();
+    if (_walkingWarning == null) {
+      _navigation.tick(_camera.now);
+      _refresh();
+    }
     if (_polling) return;
     _polling = true;
     try {
@@ -138,9 +167,20 @@ class _MallGuidancePageState extends State<MallGuidancePage>
         hasSigns: _navigation.hasSigns,
       );
       if (!mounted || _ending || !_camera.running || result == null) return;
-      if (_walkingStatus != result.walkingStatus) {
-        setState(() => _walkingStatus = result.walkingStatus);
+      final previousWarning = _walkingWarning;
+      final status = switch (result.walkingStatus) {
+        'available' || 'pending' || 'denied' => result.walkingStatus,
+        _ => 'unavailable',
+      };
+      if (_walkingStatus != status) {
+        setState(() => _walkingStatus = status);
       }
+      if (_walkingWarning != previousWarning) {
+        _navigation.seekPosition(now: _camera.now);
+        _refresh(force: true);
+        return;
+      }
+      if (_walkingWarning != null) return;
       _navigation.observe(result.observation, now: _camera.now);
       _refresh();
     } finally {
@@ -148,55 +188,86 @@ class _MallGuidancePageState extends State<MallGuidancePage>
     }
   }
 
-  Future<void> _say(String text) async {
-    final ticket = ++_speechEpoch;
-    final accessible = MediaQuery.accessibleNavigationOf(context);
-    try {
-      if (accessible) {
-        if (MediaQuery.supportsAnnounceOf(context)) {
-          await SemanticsService.sendAnnouncement(
-            View.of(context),
-            text,
-            Directionality.of(context),
-          );
-        }
-      } else {
-        await _speaker.stop();
-        if (mounted && ticket == _speechEpoch) await _speaker.speak(text);
-      }
-    } catch (_) {
-      // The same status remains available to read in the page.
-    }
-  }
-
-  void _refresh() {
-    final next = _navigation.cue;
-    if (!mounted || next == _displayCue) return;
-    final oldDirection = _displayCue.direction;
-    setState(() => _displayCue = next);
-    _speechEpoch++;
-    if (oldDirection != null && next.kind == MallCueKind.checking) {
-      unawaited(
-        _say(
-          t(
-            '方向提示已暫停，正核對沿途位置。',
-            'Directions paused while your position is checked.',
-          ),
-        ),
-      );
-      return;
-    }
-    if (next.kind == MallCueKind.checking || next.kind == MallCueKind.ended) {
-      if (!MediaQuery.accessibleNavigationOf(context)) {
-        unawaited(_speaker.stop());
+  void _repeatGuidance() {
+    if (_ending) return;
+    String? status;
+    if (_camera.running) {
+      if (_walkingWarning == null) _navigation.tick(_camera.now);
+      if (_navigation.cue != _displayCue) {
+        _refresh();
+        return;
       }
     } else {
-      unawaited(_say(_message(next)));
+      status = _camera.status == RouteCaptureStatus.paused
+          ? _pausedHint
+          : mallCameraStatus(settings, _camera.status);
+    }
+    unawaited(say(status ?? _message(_displayCue)));
+  }
+
+  void _pauseForHelp() {
+    _helpOpen = true;
+    unawaited(stopSpeech());
+    _navigation.cameraPaused();
+    _refresh();
+    _helpStop = _camera.stop(reason: RouteCaptureStatus.paused);
+  }
+
+  String get _pausedHint => t(
+    '相機已暫停。請停低，按「開相機辨認位置」重新核對位置同面向。',
+    'Camera paused. Stop and tap “Start camera to check position” to verify your position and facing.',
+  );
+
+  void _closeHelp() {
+    _helpOpen = false;
+    final ticket = speechEpoch;
+    final stopped = _helpStop;
+    _helpStop = null;
+    // Let the underlying route regain focus and wait for the camera stop
+    // acknowledgement. A newer interaction supersedes this announcement.
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      await stopped;
+      if (!mounted ||
+          _ending ||
+          _helpOpen ||
+          _camera.running ||
+          ticket != speechEpoch ||
+          ModalRoute.of(context)?.isCurrent != true ||
+          WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+        return;
+      }
+      _repeatGuidance();
+    });
+  }
+
+  void _refresh({bool force = false}) {
+    final next = _navigation.cue;
+    if (!mounted || (!force && next == _displayCue)) return;
+    final oldDirection = _displayCue.direction;
+    setState(() => _displayCue = next);
+    invalidateSpeech();
+    if (oldDirection != null && next.kind == MallCueKind.checking) {
+      final paused = t(
+        '方向提示已暫停，正核對沿途位置。',
+        'Directions paused while your position is checked.',
+      );
+      unawaited(say(paused));
+    } else if (next.kind == MallCueKind.checking ||
+        next.kind == MallCueKind.ended) {
+      if (!MediaQuery.accessibleNavigationOf(context)) {
+        unawaited(routeSpeaker.stop());
+      }
+    } else {
+      unawaited(say(_message(next)));
     }
   }
 
   String _message(MallCue cue) {
+    if (cue.kind == MallCueKind.seeking && _walkingWarning != null) {
+      return _walkingWarning!;
+    }
     final point = cue.landmark;
+    String startLabel() => mallStartLabel(settings, _saved.map, widget.startId);
     final turn = cue.direction == null
         ? ''
         : mallDirection(settings, cue.direction!);
@@ -207,11 +278,22 @@ class _MallGuidancePageState extends State<MallGuidancePage>
       ),
       MallCueKind.seeking =>
         point == null
-            ? t('正辨認已揀起點同面向。', 'Checking the selected start and heading.')
+            ? t(
+                '正核對起點：${startLabel()}。請企定，保持鏡頭向前。',
+                'Checking the recorded start: ${startLabel()}. Stand still with the camera facing forward.',
+              )
             : t(
                 '方向提示已暫停，正重新辨認位置同面向。最近確認位置係 $point。',
                 'Directions paused. Checking your position and facing. Last confirmed at $point.',
               ),
+      MallCueKind.alignmentHelp => t(
+        '未認到起點。錄製資料係${startLabel()}。請停低，核對樓層同面向，確保鏡頭冇遮擋。可以按重新辨認位置，或者返回再揀起點。',
+        'Start not confirmed. Recorded start: ${startLabel()}. Stop, check the floor and facing, and uncover the camera. Recheck position or go back to choose another start.',
+      ),
+      MallCueKind.recovered => t(
+        '已重新確認 $point 同面向。恢復去 ${shop.name} 嘅導航。',
+        'Position and facing confirmed again at $point. Guidance to ${shop.name} resumed.',
+      ),
       MallCueKind.located => t(
         '已確認 $point。開始去 ${shop.name}。',
         'Confirmed $point. Guidance to ${shop.name} has started.',
@@ -240,8 +322,8 @@ class _MallGuidancePageState extends State<MallGuidancePage>
                 'Confirmed $point. The rest of the route to ${shop.name} is unrecorded. Directions paused.',
               ),
       MallCueKind.lost => t(
-        '暫時未確認你喺邊。上一個確認位置係 $point。方向提示已暫停。',
-        'Position unavailable. Last confirmed at $point. Directions paused.',
+        '暫時未確認你喺邊。上一個確認位置係 $point。方向提示已暫停。請停低，核對面向，按重新辨認位置。未能確認就請同行者協助。',
+        'Position unavailable. Last confirmed at $point. Directions paused. Stop, check your facing and recheck position. Ask your companion for help if unsure.',
       ),
       MallCueKind.passageClosed => t(
         '有路段封閉。方向提示已暫停，請停低重新辨認位置。',
@@ -324,7 +406,6 @@ class _MallGuidancePageState extends State<MallGuidancePage>
     final reportId = _navigation.passageToReport;
     final report = _saved.map.segments[reportId];
     final last = _navigation.lastConfirmed;
-    final announce = MediaQuery.accessibleNavigationOf(context);
     return PopScope<MallSavedMap>(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
@@ -333,6 +414,14 @@ class _MallGuidancePageState extends State<MallGuidancePage>
       child: Scaffold(
         appBar: AppBar(
           title: Text(shop.name),
+          actions: [
+            if (!_ending)
+              NavigationHelpButton(
+                pause: _pauseForHelp,
+                onClose: _closeHelp,
+                resumeHint: '關閉求助後，按「開相機辨認位置」重新核對位置同面向。',
+              ),
+          ],
           leading: IconButton(
             tooltip: t('結束導航並返回', 'End guidance and go back'),
             onPressed: _end,
@@ -345,19 +434,17 @@ class _MallGuidancePageState extends State<MallGuidancePage>
             children: [
               if (cameraStatus != null) Text(cameraStatus),
               Semantics(
-                liveRegion: announce && !MediaQuery.supportsAnnounceOf(context),
+                liveRegion: context.needsLiveRegion,
                 child: Text(
                   _message(_displayCue),
                   style: Theme.of(context).textTheme.titleLarge,
                 ),
               ),
-              if (_walkingStatus == 'denied' || _walkingStatus == 'unavailable')
-                Text(
-                  t(
-                    '步行訊號未能使用，未能更新沿途位置。可喺系統設定允許動作與健身。',
-                    'Walking data is unavailable. Your position along the route cannot update. You can allow Motion & Fitness in Settings.',
-                  ),
-                ),
+              OutlinedButton.icon(
+                onPressed: _ending ? null : _repeatGuidance,
+                icon: const Icon(Icons.replay),
+                label: Text(t('重聽下一步', 'Repeat next instruction')),
+              ),
               if (_camera.running) ...[
                 MallPreview(
                   key: const ValueKey('mall-guidance-preview'),
@@ -375,7 +462,7 @@ class _MallGuidancePageState extends State<MallGuidancePage>
                   OutlinedButton(
                     onPressed: () {
                       _navigation.seekPosition(now: _camera.now);
-                      _refresh();
+                      _refresh(force: true);
                     },
                     child: Text(t('重新辨認位置', 'Recheck position')),
                   ),
@@ -408,7 +495,7 @@ class _MallGuidancePageState extends State<MallGuidancePage>
                   child: Text(t('開相機辨認位置', 'Start camera to check position')),
                 ),
               OutlinedButton(
-                onPressed: () => _say(
+                onPressed: () => say(
                   [
                     if (last != null)
                       t(

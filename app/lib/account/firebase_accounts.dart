@@ -10,6 +10,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../serial_queue.dart';
 import 'account_controller.dart';
 import 'account_models.dart';
 
@@ -101,15 +102,10 @@ class SecureContactCache implements ContactCache {
           );
   static const key = 'pathguide.emergency_contact.v1';
   final FlutterSecureStorage _storage;
-  Future<void> _tail = Future.value();
-  Future<T> _serial<T>(Future<T> Function() action) {
-    final next = _tail.then((_) => action());
-    _tail = next.then<void>((_) {}, onError: (Object _, StackTrace _) {});
-    return next;
-  }
+  final _queue = SerialQueue();
 
   @override
-  Future<EmergencyContact?> read(String uid) => _serial(() async {
+  Future<EmergencyContact?> read(String uid) => _queue.run(() async {
     final raw = await _storage.read(key: key);
     if (raw == null) return null;
     try {
@@ -125,7 +121,7 @@ class SecureContactCache implements ContactCache {
     }
   });
   @override
-  Future<void> write(String uid, EmergencyContact contact) => _serial(
+  Future<void> write(String uid, EmergencyContact contact) => _queue.run(
     () => _storage.write(
       key: key,
       value: jsonEncode({
@@ -136,7 +132,7 @@ class SecureContactCache implements ContactCache {
     ),
   );
   @override
-  Future<void> clear() => _serial(() => _storage.delete(key: key));
+  Future<void> clear() => _queue.run(() => _storage.delete(key: key));
 }
 
 class FirebaseGoogleAuth implements AccountAuth {

@@ -8,6 +8,16 @@ import 'mall_map.dart';
 String mallText(AppSettings settings, String zh, String en) =>
     settings.language == AppLanguage.english ? en : zh;
 
+String mallStartLabel(AppSettings settings, MallMap map, String approachId) {
+  final node = map.anchorNode(approachId)!;
+  final start = map.starts[approachId];
+  final from = map.nodes[map.segments[approachId]?.fromId]?.name;
+  final facing =
+      start?.facing ??
+      mallText(settings, '由 $from 行近嘅面向', 'Facing as you approach from $from');
+  return '${map.floors[node.floorId]!.label} · ${node.name} · $facing';
+}
+
 String mallDirection(AppSettings settings, MallDirection direction) =>
     switch (direction) {
       MallDirection.left => mallText(settings, '左轉', 'turn left'),

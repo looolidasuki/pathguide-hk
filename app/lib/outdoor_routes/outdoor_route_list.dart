@@ -9,10 +9,12 @@ class OutdoorRouteList extends StatefulWidget {
   const OutdoorRouteList({
     super.key,
     required this.settings,
+    this.showHeading = true,
     this.openStore,
     this.replayBuilder,
   });
   final AppSettings settings;
+  final bool showHeading;
   final Widget Function(RouteSnapshot)? replayBuilder;
   final Future<OutdoorRouteStore> Function()? openStore;
 
@@ -124,13 +126,14 @@ class _OutdoorRouteListState extends State<OutdoorRouteList> {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      Semantics(
-        header: true,
-        child: Text(
-          tr('戶外路線', 'Outdoor routes'),
-          style: Theme.of(context).textTheme.titleLarge,
+      if (widget.showHeading)
+        Semantics(
+          header: true,
+          child: Text(
+            tr('戶外路線', 'Outdoor routes'),
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
         ),
-      ),
       if (_actionError != null)
         Semantics(liveRegion: true, child: Text(_actionError!)),
       if (_busy && _entries.isEmpty)

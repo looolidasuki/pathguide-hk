@@ -1,0 +1,20 @@
+{
+  "sourceBaseline": "d71cd7c",
+  "scope": "Round 7, restore local object announcements in immediate recognition when automatic scene updates are unavailable",
+  "checks": {
+    "flutter analyze --no-pub": "passed",
+    "flutter test --no-pub --dart-define=SCENE_DESCRIPTION_ENABLED=true --reporter expanded test/scene_mode_test.dart test/live_scene_test.dart": {"passed": 38},
+    "flutter test --no-pub --dart-define=SCENE_DESCRIPTION_ENABLED=true --reporter expanded": {"passed": 702, "skipped": 0},
+    "flutter build ios --simulator --no-pub --dart-define=SCENE_DESCRIPTION_ENABLED=true": "passed with flutter_tts Swift Package Manager compatibility warning"
+  },
+  "syntheticCoverage": [
+    "A simulated camera frame with a bin after a scene failure produced zero matching TTS requests before the fix and one after the fix.",
+    "Mock screen reader with object announcements disabled gets one status for repeated unavailable motion signals. Re-enabling objects delivers the next centered bin without concurrent TTS.",
+    "Quota, unknown provider outcome, limited unsent retries, delayed reply, turn without stable view, failed speech, explicit stop and stale reply.",
+    "The five-second wait permits fresh object announcements without another capture. A valid response restores scene priority."
+  ],
+  "limitations": [
+    "No new iPhone installation, physical VoiceOver or Screen Curtain test. Speech timing and the five-second threshold need device acceptance.",
+    "Cloud access was not changed or verified. Real connectivity loss and recovery remain untested."
+  ]
+}

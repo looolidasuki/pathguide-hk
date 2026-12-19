@@ -206,20 +206,39 @@ void main() {
     await expectLater(store.read(id), fails('keyUnavailable'));
     expect(await store.directory.list().isEmpty, isFalse);
   });
+  Future<File> recordFile() => store.directory
+      .list(recursive: true)
+      .where(
+        (e) =>
+            e is File &&
+            e.path.endsWith('.enc') &&
+            e.uri.pathSegments.last != 'catalog.enc',
+      )
+      .cast<File>()
+      .single;
+
+  test(
+    'a link to genuine ciphertext is rejected until restored',
+    () async {
+      final id = await add();
+      final record = await recordFile();
+      final original = await record.rename('${record.path}.backup');
+      final link = await Link(record.path).create(original.path);
+      await expectLater(store.read(id), fails('corrupt'));
+      await link.delete();
+      await original.rename(record.path);
+      expect((await store.read(id))['id'], id);
+    },
+    skip: Platform.isWindows
+        ? 'Windows requires symlink privilege (Developer Mode / Admin)'
+        : null,
+  );
+
   test(
     'tampered ciphertext is rejected without silently deleting it',
     () async {
       final id = await add();
-      final file = await store.directory
-          .list(recursive: true)
-          .where(
-            (e) =>
-                e is File &&
-                e.path.endsWith('.enc') &&
-                e.uri.pathSegments.last != 'catalog.enc',
-          )
-          .cast<File>()
-          .single;
+      final file = await recordFile();
       final bytes = await file.readAsBytes();
       bytes[16] ^= 1;
       await file.writeAsBytes(bytes, flush: true);

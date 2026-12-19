@@ -1,0 +1,16 @@
+{
+  "sourceBaseline": "d8ed3295a50bcc6215fb62fd5873e61930a85252",
+  "scope": "Speech completion and cancellation, scene signal validity and camera startup",
+  "appLibDiff": {"insertions": 94, "deletions": 155},
+  "checks": {
+    "flutter analyze --no-pub (7 changed Dart files)": "passed",
+    "flutter test --no-pub --dart-define=SCENE_DESCRIPTION_ENABLED=true --reporter expanded": {"passed": 737},
+    "targeted rerun": {"passed": 66, "suites": ["recognition_session", "platform_mapping", "flutter_tts_speaker", "live_scene", "scene_mode"]},
+    "flutter build ios --simulator --no-pub --dart-define=SCENE_DESCRIPTION_ENABLED=true": "passed with flutter_tts Swift Package Manager compatibility warning"
+  },
+  "regressions": [
+    "Stop and restart during permission wait releases each source once and ignores the old response. The initial widget test stalled and was replaced with a regular asynchronous test.",
+    "Native model rejection leaves recognition unavailable even with matching dimensions."
+  ],
+  "limitations": "No physical iPhone camera, audio interruption, VoiceOver or Screen Curtain acceptance."
+}

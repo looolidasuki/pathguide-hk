@@ -8,6 +8,7 @@ const outdoorFixAge = Duration(seconds: 5);
 const outdoorRecordingLoss = Duration(seconds: 20);
 const outdoorReplayLoss = Duration(seconds: 8);
 const outdoorAccuracy = 15.0;
+const outdoorStartNoteRadius = 5.0;
 
 enum OutdoorMarkKind {
   steps('台階', 'Steps'),
@@ -158,6 +159,17 @@ class OutdoorTrack {
   final List<OutdoorSpeed> speeds;
   final Duration elapsed;
   final bool hasGap, atCapacity;
+
+  // A mark can still point to vertex zero while the recorder is waiting for
+  // enough evidence to append a second vertex. Check its actual location too.
+  Iterable<OutdoorMark> get startNotes => marks.where(
+    (mark) =>
+        (mark.text != null || mark.audio != null) &&
+        mark.segment == 0 &&
+        mark.pointIndex == 0 &&
+        mark.point.coordinate.distanceTo(segments.first.first.coordinate) <=
+            outdoorStartNoteRadius,
+  );
 
   int get pointCount =>
       segments.fold(0, (count, segment) => count + segment.length);

@@ -1,0 +1,15 @@
+{
+  "sourceBaseline": "b71e7a7",
+  "scope": "Pause navigation and access the current account's emergency contact",
+  "checks": {
+    "flutter analyze --no-pub": "passed",
+    "flutter test --no-pub --dart-define=SCENE_DESCRIPTION_ENABLED=true --reporter expanded": {"passed": 693, "skipped": 0},
+    "flutter build ios --simulator --no-pub": "passed with flutter_tts Swift Package Manager compatibility warning"
+  },
+  "syntheticCoverage": [
+    "Opening or dismissing help leaves outdoor guidance paused without any dial request. The contact button has a name, number and dialler action in its accessibility label.",
+    "Explicit request through a fake contact dialler, launch failure, stale button after account change and English guest fallback.",
+    "Recorded route replay pauses camera and location. Mall guidance withdraws the entrance cue and requires a camera restart."
+  ],
+  "limitations": ["No real calls made", "Physical device, screen reader, native dialler return and supervised field acceptance pending"]
+}

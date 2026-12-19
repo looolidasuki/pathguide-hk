@@ -76,6 +76,10 @@ final class MenuPlugin: NSObject, FlutterPlugin, VNDocumentCameraViewControllerD
     let plugin = MenuPlugin(messenger: registrar.messenger())
     registrar.addMethodCallDelegate(plugin, channel: plugin.channel)
   }
+  private var guided = false
+  private var guideEnglish = false
+  private var guideRate: Float = 0.45
+
   func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
     if call.method == "cancelMenu" { releaseCamera { result(nil) }; return }
     if call.method == "finishMenuSpeech" { finishSpeech(); result(nil); return }
@@ -90,6 +94,9 @@ final class MenuPlugin: NSObject, FlutterPlugin, VNDocumentCameraViewControllerD
     pending = result; requestId = id
     isSpeechRequest = call.method == "listenMenuQuery"
     pickingFeedbackPhoto = call.method == "pickFeedbackPhoto"
+    guided = args["source"] as? String == "guided"
+    guideEnglish = args["english"] as? Bool == true
+    guideRate = (args["speechRate"] as? NSNumber)?.floatValue ?? 0.45
     includeGeneral = args["includeGeneral"] as? Bool == true
     if pickingFeedbackPhoto { openLibrary(); return }
     if isSpeechRequest { authorizeSpeech(id: id, allowNetwork: args["allowNetwork"] as? Bool == true); return }
@@ -144,10 +151,14 @@ final class MenuPlugin: NSObject, FlutterPlugin, VNDocumentCameraViewControllerD
       callbacks.forEach { $0() }
     }
     if let controller = picker {
-      if let pickerDismisser { pickerDismisser(controller, finish) }
-      else if controller.presentingViewController != nil {
-        controller.dismiss(animated: false, completion: finish)
-      } else { finish() }
+      let dismiss = { [self] in
+        if let pickerDismisser { pickerDismisser(controller, finish) }
+        else if controller.presentingViewController != nil {
+          controller.dismiss(animated: false, completion: finish)
+        } else { finish() }
+      }
+      if let camera = controller as? GuidedMenuCamera { camera.shutdown(completion: dismiss) }
+      else { dismiss() }
     } else { finish() }
   }
 
@@ -200,7 +211,24 @@ final class MenuPlugin: NSObject, FlutterPlugin, VNDocumentCameraViewControllerD
       } else { fail("no_presenter", "相機未能開啟，請再試或選取菜單照片。"); access.cancel() }
       return
     }
-    if scanner && VNDocumentCameraViewController.isSupported {
+    if guided {
+      let vc = GuidedMenuCamera(english: guideEnglish, rate: guideRate)
+      vc.onResult = { [weak self, weak vc] result in
+        guard let self, let vc, self.picker === vc, self.requestId == id,
+              self.cameraAccess?.isCurrent == true else { return }
+        switch result {
+        case .cancelled: self.cancel()
+        case .captured(let image):
+          self.finishCameraCapture { self.recognize([image], truncated: false) }
+        case .failed:
+          self.finishCameraCapture {
+            self.fail("guide_failed", "語音取景暫時未能使用，請改用一般拍攝或選取照片。")
+          }
+        }
+      }
+      picker = vc
+      host.present(vc, animated: true)
+    } else if scanner && VNDocumentCameraViewController.isSupported {
       let vc = VNDocumentCameraViewController(); vc.delegate = self
       vc.modalPresentationStyle = .fullScreen; picker = vc
       host.present(vc, animated: true)

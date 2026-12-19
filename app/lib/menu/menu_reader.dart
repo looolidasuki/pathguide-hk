@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import '../settings/app_settings.dart';
 import 'menu_document.dart';
 
 class MenuFailure implements Exception {
@@ -16,18 +17,15 @@ class MenuSpeechResult {
   const MenuSpeechResult(this.outcome, {this.text = ''});
   final MenuSpeechOutcome outcome;
   final String text;
-  factory MenuSpeechResult.fromMap(Map? value) {
-    if (value == null) {
-      return const MenuSpeechResult(MenuSpeechOutcome.cancelled);
-    }
-    return MenuSpeechResult(
-      MenuSpeechOutcome.values.byName(value['outcome'] as String),
-      text: value['text'] as String? ?? '',
-    );
-  }
+  factory MenuSpeechResult.fromMap(Map? value) => value == null
+      ? const MenuSpeechResult(MenuSpeechOutcome.cancelled)
+      : MenuSpeechResult(
+          MenuSpeechOutcome.values.byName(value['outcome'] as String),
+          text: value['text'] as String? ?? '',
+        );
 }
 
-enum MenuImageSource { camera, library, scanner }
+enum MenuImageSource { camera, library, scanner, guided }
 
 abstract class MenuReader {
   bool get supported;
@@ -46,27 +44,33 @@ abstract class MenuReader {
 }
 
 class NativeMenuReader implements MenuReader {
-  NativeMenuReader({MethodChannel? channel, this.includeGeneral = false})
-    : _channel = channel ?? const MethodChannel('hk.pathguide/menu') {
+  NativeMenuReader({
+    MethodChannel? channel,
+    this.includeGeneral = false,
+    this.settings,
+  }) : _channel = channel ?? const MethodChannel('hk.pathguide/menu') {
     _channel.setMethodCallHandler((call) async {
-      final m = call.arguments as Map?;
-      if (m?['requestId'] != _requestId) return;
-      if (call.method == 'recognizing') _onRecognizing?.call();
-      if (call.method == 'speechPhase') {
-        _onPhase?.call(MenuSpeechPhase.values.byName(m?['phase'] as String));
-      }
-      if (call.method == 'speechPartial') {
-        _onPartial?.call(m?['text'] as String? ?? '');
+      final data = call.arguments as Map?;
+      if (data != null && data['requestId'] == _requestId) {
+        _onEvent?.call(call.method, data);
       }
     });
   }
   final MethodChannel _channel;
   final bool includeGeneral;
+  final AppSettings? settings;
   String _requestId = '';
   static int _sequence = 0;
-  void Function()? _onRecognizing;
-  void Function(String)? _onPartial;
-  void Function(MenuSpeechPhase)? _onPhase;
+  void Function(String, Map)? _onEvent;
+
+  String _begin(String kind, [void Function(String, Map)? onEvent]) {
+    _onEvent = onEvent;
+    return _requestId =
+        '$kind-${DateTime.now().microsecondsSinceEpoch}-${++_sequence}';
+  }
+
+  List<MenuLine> _lines(List rows) =>
+      rows.map((row) => MenuLine.fromMap(row as Map)).toList();
   @override
   // Android 自 2026-10-23 起有對應實作（MenuPlugin.kt，ML Kit 中文辨識）。
   // Android 版目前是單頁、走系統相機／相簿，ML Kit 不提供逐行置信度。
@@ -90,24 +94,24 @@ class NativeMenuReader implements MenuReader {
     MenuImageSource source, {
     required void Function() onRecognizing,
   }) async {
-    _requestId = 'menu-${DateTime.now().microsecondsSinceEpoch}-${++_sequence}';
-    _onRecognizing = onRecognizing;
     final response = await _invoke<Map>('readMenu', {
-      'requestId': _requestId,
+      'requestId': _begin('menu', (event, _) {
+        if (event == 'recognizing') onRecognizing();
+      }),
       'source': source.name,
+      if (source == MenuImageSource.guided) ...{
+        'english': settings?.language == AppLanguage.english,
+        'speechRate': (settings?.speechSpeed ?? SpeechSpeed.normal).rate,
+      },
       if (includeGeneral) 'includeGeneral': true,
     });
     if (response == null) return null;
     return parseMenu(
-      (response['lines'] as List)
-          .map((l) => MenuLine.fromMap(l as Map))
-          .toList(),
+      _lines(response['lines'] as List),
       pages: (response['pages'] as num).toInt(),
       truncated: response['truncated'] == true,
       warnings: (response['warnings'] as List? ?? const []).cast<String>(),
-      readingLines: (response['readingLines'] as List? ?? const [])
-          .map((l) => MenuLine.fromMap(l as Map))
-          .toList(),
+      readingLines: _lines(response['readingLines'] as List? ?? const []),
       readingLimited: response['readingLimited'] == true,
       menuUnavailable: response['menuUnavailable'] == true,
       engineVersion: response['ocrVersion'] as String? ?? 'unknown',
@@ -120,14 +124,17 @@ class NativeMenuReader implements MenuReader {
     required void Function(String) onPartial,
     required void Function(MenuSpeechPhase) onPhase,
   }) async {
-    _requestId =
-        'voice-${DateTime.now().microsecondsSinceEpoch}-${++_sequence}';
-    _onPartial = onPartial;
-    _onPhase = onPhase;
+    final requestId = _begin('voice', (event, data) {
+      if (event == 'speechPhase') {
+        onPhase(MenuSpeechPhase.values.byName(data['phase'] as String));
+      } else if (event == 'speechPartial') {
+        onPartial(data['text'] as String? ?? '');
+      }
+    });
     onPhase(MenuSpeechPhase.preparing);
     return MenuSpeechResult.fromMap(
       await _invoke<Map>('listenMenuQuery', {
-        'requestId': _requestId,
+        'requestId': requestId,
         'allowNetwork': allowNetwork,
       }),
     );
@@ -138,8 +145,7 @@ class NativeMenuReader implements MenuReader {
       _channel.invokeMethod<void>('finishMenuSpeech');
   @override
   Future<void> cancel() async {
-    _requestId =
-        'cancel-${DateTime.now().microsecondsSinceEpoch}-${++_sequence}';
+    _begin('cancel');
     try {
       await _channel.invokeMethod<void>('cancelMenu');
     } catch (_) {}

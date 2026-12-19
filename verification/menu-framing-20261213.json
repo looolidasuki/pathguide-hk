@@ -1,0 +1,20 @@
+{
+  "sourceBaseline": "4d5dc7b",
+  "scope": "Round 6, optional iPhone voice-guided framing before on-device OCR",
+  "checks": {
+    "swiftc app/ios/Runner/MenuFraming.swift scripts/verify_menu_framing.swift -o /private/tmp/pg6-verify && /private/tmp/pg6-verify": "passed",
+    "flutter analyze --no-pub": "passed",
+    "flutter test --no-pub test/menu_ui_test.dart test/usage_guide_test.dart --reporter expanded": {"passed": 21},
+    "flutter test --no-pub --dart-define=SCENE_DESCRIPTION_ENABLED=true --reporter expanded": {"passed": 697, "skipped": 0},
+    "flutter build ios --simulator --no-pub": "passed with flutter_tts Swift Package Manager compatibility warning"
+  },
+  "syntheticCoverage": [
+    "Normalized text rectangles, four directions, two distance hints, empty input, unstable centers, duplicate and delayed observations, stale results, recovery, announcement pacing and manual repeat",
+    "Guided source selection, cancellation, error and regular camera fallback, retake in menu mode, iOS channel settings and bilingual guide",
+    "Small-screen Flutter controls at double text size and confirmation of a second voice query before background cancellation"
+  ],
+  "limitations": [
+    "No physical device installation or live Vision input. Verify portrait direction, latency, focus, glare, text size and partial-page behavior with documents, menus and packaging.",
+    "Check actual VoiceOver focus and speech, manual shutter quality, interruptions, cancellation and camera handoff on iPhone. Guided capture uses a video frame and cannot confirm page completeness."
+  ]
+}

@@ -1,0 +1,46 @@
+{
+  "dateHongKong": "2026-12-14",
+  "baseCommit": "9dd5f8594dab06cdfb461459ee0733366ec753f8",
+  "summary": "第 19 輪僅記錄驗證結果，沒有變更應用程式。",
+  "baselineCommit": "b3b8ba2587fb3fb57db36d2adbbc83f03b440c3a",
+  "trackedDartLines": {
+    "libBefore": 38990,
+    "libAfter": 34090,
+    "legacyMovedAtRound14": 4386,
+    "netLibReductionExcludingMove": 514,
+    "entryPointReachableBefore": 34531,
+    "entryPointReachableAfter": 34090,
+    "testBefore": 22077,
+    "testAfter": 27098
+  },
+  "method": "Count newlines in Git-tracked Dart files. Traverse local import, export and part directives starting at app/lib/main.dart. The 5 legacy files had 4459 lines at baseline and 4386 at relocation.",
+  "checks": {
+    "priorVerificationRecords": 18,
+    "unreachableLibFilesAfter": 0,
+    "flutterAnalyzeTrackedDartFiles": 207,
+    "flutterDefault": {
+      "passed": 750,
+      "skipped": 8,
+      "failed": 0
+    },
+    "flutterWithSceneDescriptionEnabled": {
+      "passed": 758,
+      "skipped": 0,
+      "failed": 0
+    },
+    "iOSSimulatorBuild": "passed",
+    "runnerTests": {
+      "device": "iPhone 17 simulator",
+      "os": "iOS 27.0",
+      "passed": 65,
+      "skipped": 0,
+      "failed": 0
+    },
+    "nativeAndAppAssetsUnchanged": true
+  },
+  "limitations": [
+    "實體 iPhone、VoiceOver、相機、戶外及商場導航待驗。",
+    "沒有量度安裝體積、記憶體或耗電。未追蹤草稿不計入分析。",
+    "flutter_tts 在本次建置仍有 Swift Package Manager 相容性警告。"
+  ]
+}

@@ -60,9 +60,11 @@ class MallCamera extends ChangeNotifier with WidgetsBindingObserver {
     final epoch = ++_epoch;
     _lastTextAt = null;
     _report(RouteCaptureStatus.starting);
-    final next = await (walking
-        ? _source.startWalking(routeId: id, routeVersion: version)
-        : _source.start(routeId: id, routeVersion: version));
+    final next = await _source.start(
+      routeId: id,
+      routeVersion: version,
+      trackWalking: walking,
+    );
     if (_disposed || epoch != _epoch) return;
     if (next == RouteCaptureStatus.running) {
       _report(next);

@@ -24,12 +24,14 @@ void main() {
     await nav.select(fixture.place());
     await nav.start();
     final speaker = fixture.RecordingNavigationSpeaker();
+    final settings = AppSettings.memory();
+    await settings.setObjectSpeech(false);
     final cameras = <vision.Camera>[];
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
           body: NavigationPage(
-            settings: AppSettings.memory(),
+            settings: settings,
             controller: nav,
             speech: fixture.SilentSpeech(),
             speaker: speaker,
@@ -52,18 +54,23 @@ void main() {
     await tester.tap(find.byType(SwitchListTile));
     await tester.pumpAndSettle();
     expect(cameras.length, 1);
-    cameras.single.events.add(
-      const VisionFrame(
-        detections: [
-          Detection(id: 7, score: .95, cx: .5, cy: .5, w: .2, h: .2),
-        ],
-        inferenceMs: 2,
-        frameWidth: 100,
-        frameHeight: 100,
-      ),
+    const frame = VisionFrame(
+      detections: [Detection(id: 7, score: .95, cx: .5, cy: .5, w: .2, h: .2)],
+      inferenceMs: 2,
+      frameWidth: 100,
+      frameHeight: 100,
     );
+    cameras.single.events.add(frame);
     await tester.pumpAndSettle();
-    expect(speaker.words, contains('垃圾桶'));
+    expect(speaker.words, isNot(contains('畫面中央，垃圾桶')));
+    await settings.setObjectSpeech(true);
+    cameras.single.events.add(frame);
+    await tester.pumpAndSettle();
+    expect(speaker.words, contains('畫面中央，垃圾桶'));
+    await settings.setObjectSpeech(false);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    expect(speaker.words.last, contains('結果已過期'));
     await tester.tap(find.text('重播下一步'));
     await tester.pumpAndSettle();
     expect(speaker.words.last, contains('距離下一步'));

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -7,9 +8,43 @@ import 'package:pathguide/vision/platform_vision.dart';
 import 'package:pathguide/vision/vision_source.dart';
 
 void main() {
+  late Directory models;
+  setUpAll(() => models = Directory.systemTemp.createTempSync('pg-vision-'));
+  tearDownAll(() => models.deleteSync(recursive: true));
   TestWidgetsFlutterBinding.ensureInitialized();
   const codec = StandardMethodCodec();
   final binding = TestDefaultBinaryMessengerBinding.instance;
+
+  test(
+    'a rejected model cannot enable frames even with matching dimensions',
+    () async {
+      const channel = MethodChannel(kVisionChannel);
+      final messenger = binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(
+        channel,
+        (call) async => switch (call.method) {
+          'startPreview' => {'started': true},
+          'modelDir' => models.path,
+          'loadModel' => {
+            'loaded': false,
+            'classes': 10,
+            'inputSize': 640,
+            'error': 'rejected',
+          },
+          _ => null,
+        },
+      );
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final source = PlatformVision();
+      addTearDown(source.dispose);
+      final frames = source.frames;
+      final status = await source.initialize();
+      expect(source.frames, same(frames));
+      expect(status.ok, isFalse);
+      expect(status.error, 'rejected');
+      expect(source.isReady, isFalse);
+    },
+  );
 
   for (final phase in ['startPreview', 'modelDir', 'loadModel']) {
     test('disposal during $phase cannot load or enable an old model', () async {
@@ -26,8 +61,7 @@ void main() {
         }
         return switch (call.method) {
           'startPreview' => {'started': true},
-          'modelDir' => '/models',
-          'fileSize' => -1,
+          'modelDir' => models.path,
           'loadModel' => {'loaded': true, 'classes': 10, 'inputSize': 640},
           _ => null,
         };
@@ -44,7 +78,7 @@ void main() {
       await source.dispose();
       pending.complete(switch (phase) {
         'startPreview' => {'started': true},
-        'modelDir' => '/models',
+        'modelDir' => models.path,
         _ => {'loaded': true, 'classes': 10, 'inputSize': 640},
       });
       expect((await job).ok, isFalse);
@@ -57,9 +91,14 @@ void main() {
     });
   }
 
-  for (final nativeClasses in [9, 3, 10]) {
+  for (final (nativeClasses, size) in [
+    (9, 640),
+    (3, 640),
+    (10, 640),
+    (10, 320),
+  ]) {
     test(
-      'startup gates frames and validates native classes=$nativeClasses',
+      'startup gates frames and validates native classes=$nativeClasses size=$size',
       () async {
         final enteredLoad = Completer<void>();
         final loaded = Completer<Object?>();
@@ -71,9 +110,7 @@ void main() {
               case 'startPreview':
                 return {'started': true};
               case 'modelDir':
-                return '/models';
-              case 'fileSize':
-                return -1;
+                return models.path;
               case 'loadModel':
                 loadMaps.add((call.arguments as Map)['classIds']);
                 enteredLoad.complete();
@@ -100,13 +137,20 @@ void main() {
             kFrameChannel,
             codec.encodeSuccessEnvelope({
               'detections': [
-                for (final id in [0, 5, 11, 6])
+                for (final (id, width) in [
+                  (0, 0.2),
+                  (5, 0.2),
+                  (11.0, 0.2),
+                  (6, 0),
+                  (double.nan, 0.2),
+                  (6, 0.2),
+                ])
                   {
                     'id': id,
                     'score': 0.9,
                     'cx': 0.5,
                     'cy': 0.5,
-                    'w': 0.2,
+                    'w': width,
                     'h': 0.2,
                   },
               ],
@@ -135,10 +179,10 @@ void main() {
           loaded.complete({
             'loaded': true,
             'classes': nativeClasses,
-            'inputSize': 640,
+            'inputSize': size,
           });
           final status = await initializing;
-          expect(status.ok, nativeClasses != 3);
+          expect(status.ok, nativeClasses != 3 && size == 640);
           expect(source.isReady, status.ok);
           await emit();
           if (status.ok) {

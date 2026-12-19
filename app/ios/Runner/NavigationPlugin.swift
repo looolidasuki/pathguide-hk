@@ -2,6 +2,34 @@ import Flutter
 import UIKit
 import MapKit
 import CoreLocation
+import CoreMotion
+
+struct OutdoorHeadingWindow {
+  private var first: (time: Double, degrees: Double)?
+  private var last: Double?
+
+  mutating func add(matrix m: CMRotationMatrix, gravity g: CMAcceleration,
+                    calibrated: Bool, still: Bool, time: Double, now: Double) -> Double? {
+    // True-north reference axes are north, west, up. Check the vertical
+    // column against gravity before projecting the rear camera (device -Z).
+    guard calibrated, still, (0...0.3).contains(now - time),
+          g.y < -0.8, abs(g.z) < 0.45,
+          abs(g.x + m.m13) < 0.05, abs(g.y + m.m23) < 0.05, abs(g.z + m.m33) < 0.05,
+          hypot(m.m31, m.m32) > 0.85 else {
+      first = nil
+      return nil
+    }
+    let degrees = (atan2(m.m32, -m.m31) * 180 / .pi + 360).truncatingRemainder(dividingBy: 360)
+    guard degrees.isFinite else { first = nil; return nil }
+    defer { last = time }
+    guard let origin = first, let previous = last, time > previous, time - previous <= 0.25,
+          abs((degrees - origin.degrees + 540).truncatingRemainder(dividingBy: 360) - 180) <= 8 else {
+      first = (time, degrees)
+      return nil
+    }
+    return time - origin.time >= 0.6 ? degrees : nil
+  }
+}
 
 final class NavigationPlugin: NSObject, FlutterPlugin, FlutterStreamHandler, CLLocationManagerDelegate {
   private let channel: FlutterMethodChannel
@@ -19,6 +47,52 @@ final class NavigationPlugin: NSObject, FlutterPlugin, FlutterStreamHandler, CLL
   private var tracking = false
   private var awaitingTrackAuthorization = false
   private var recordedTracking = false
+  private var headingMotion: CMMotionManager?
+  private var headingReply: FlutterResult?
+
+  private func finishHeading(_ value: Any? = nil) {
+    headingMotion?.stopDeviceMotionUpdates()
+    headingMotion = nil
+    let reply = headingReply
+    headingReply = nil
+    reply?(value)
+  }
+
+  private func checkStartHeading(_ result: @escaping FlutterResult) {
+    guard tracking, recordedTracking, !awaitingTrackAuthorization, authorized,
+          manager.accuracyAuthorization == .fullAccuracy, headingReply == nil,
+          CMMotionManager.availableAttitudeReferenceFrames().contains(.xTrueNorthZVertical)
+    else { result(nil); return }
+    let motion = CMMotionManager()
+    guard motion.isDeviceMotionAvailable else { result(nil); return }
+    headingMotion = motion
+    headingReply = result
+    motion.deviceMotionUpdateInterval = 0.1
+    var window = OutdoorHeadingWindow()
+    let start = ProcessInfo.processInfo.systemUptime
+    motion.startDeviceMotionUpdates(using: .xTrueNorthZVertical, to: .main) { [weak self, weak motion] data, error in
+      guard let self, let motion, self.headingMotion === motion else { return }
+      guard let data, error == nil, motion.attitudeReferenceFrame == .xTrueNorthZVertical else {
+        self.finishHeading(); return
+      }
+      let r = data.rotationRate, a = data.userAcceleration
+      let still = r.x*r.x + r.y*r.y + r.z*r.z < 0.04 && a.x*a.x + a.y*a.y + a.z*a.z < 0.01
+      var calibrated = data.magneticField.accuracy == .high && data.heading >= 0
+      #if compiler(>=6.4)
+      if #available(iOS 27.0, *) { calibrated = calibrated && (0...20).contains(data.headingAccuracy) }
+      #endif
+      let now = ProcessInfo.processInfo.systemUptime
+      if data.timestamp >= start, let degrees = window.add(matrix: data.attitude.rotationMatrix,
+          gravity: data.gravity, calibrated: calibrated, still: still, time: data.timestamp, now: now) {
+        let sampled = Date().timeIntervalSince1970 - (now - data.timestamp)
+        self.finishHeading(["degrees": degrees, "sampledAtMillis": Int64(sampled * 1000)])
+      }
+    }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self, weak motion] in
+      guard let self, let motion, self.headingMotion === motion else { return }
+      self.finishHeading()
+    }
+  }
   private var idleBefore: Bool?
   private weak var map: MKMapView? { didSet { positionPin = nil; if let lastLocation { updateMap(lastLocation) } } }
   private var positionPin: MKPointAnnotation?
@@ -64,6 +138,7 @@ final class NavigationPlugin: NSObject, FlutterPlugin, FlutterStreamHandler, CLL
     else if let old = idleBefore { UIApplication.shared.isIdleTimerDisabled = old; idleBefore = nil }
   }
   private func stop() {
+    finishHeading()
     tracking = false; awaitingTrackAuthorization = false; recordedTracking = false
     manager.stopUpdatingLocation()
     manager.distanceFilter = 2
@@ -75,6 +150,8 @@ final class NavigationPlugin: NSObject, FlutterPlugin, FlutterStreamHandler, CLL
   func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
     let args = call.arguments as? [String: Any] ?? [:]
     switch call.method {
+    case "checkStartHeading": checkStartHeading(result)
+    case "cancelStartHeading": finishHeading(); result(nil)
     case "searchPlaces":
       guard let query = args["query"] as? String, !query.isEmpty, query.count <= 200 else { result(error("invalid_argument", "請輸入目的地名稱。")); return }
       cancelSearch()

@@ -1,9 +1,9 @@
 import 'dart:async';
-import 'dart:math';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 
+import '../secure_id.dart';
 import '../account/account_controller.dart';
 import 'photo_models.dart';
 
@@ -33,17 +33,12 @@ class PhotoController extends ChangeNotifier {
   bool _foreground = true;
   bool _localPaused = false;
   Future<void> _transition = Future.value();
-  final _random = Random.secure();
   final Set<String> _seen = {};
   final List<BigInt> _fingerprints = [];
   DateTime? _lastAutomatic;
   DateTime? _lastScene;
   String _day = '';
   int _dailyAuto = 0, _dailyScene = 0;
-  String _id() => List.generate(
-    16,
-    (_) => _random.nextInt(256).toRadixString(16).padLeft(2, '0'),
-  ).join();
   bool get available =>
       backend.configured &&
       _uid != null &&
@@ -256,7 +251,7 @@ class PhotoController extends ChangeNotifier {
         return;
       }
       final p = QueuedPhoto(
-        id: _id(),
+        id: newSecureId(),
         uid: uid,
         project: project,
         epoch: epoch,
@@ -301,7 +296,7 @@ class PhotoController extends ChangeNotifier {
     }
   }
 
-  late final String sessionId = _id();
+  late final String sessionId = newSecureId();
   Future<void> uploadPending() async {
     final uid = _uid;
     if (!canCapture || uid == null || _uploading) return;

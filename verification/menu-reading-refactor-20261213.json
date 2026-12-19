@@ -1,0 +1,19 @@
+{
+  "dateHongKong": "2026-12-13",
+  "baseCommit": "33ba62cb88afa0307d865449b38fe1e16b9539ef",
+  "summary": "收斂文字閱讀、菜單價錢分類與語音結果更新，不更改辨識規則、文字、價錢歧義處理或線上語音權限。",
+  "regressions": [
+    "一次公布搜尋詞、所選分類及播報內容",
+    "取消後遲到的辨識錯誤不再發出更新",
+    "保留同一行多個未配對價錢的手動讀出、純文字搜尋及線上語音同意流程"
+  ],
+  "checks": {
+    "flutterAnalyzeChangedFiles": 4,
+    "menuAndOcrTests": 52,
+    "flutterTestsWithSceneDescriptionEnabled": 743,
+    "iOSSimulatorBuild": "passed"
+  },
+  "limitations": [
+    "未裝上 iPhone，實際取景、Apple 語音辨識、聽感及 VoiceOver 待真人驗收。"
+  ]
+}

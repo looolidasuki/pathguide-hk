@@ -1,0 +1,11 @@
+{
+  "date": "2026-12-14",
+  "base": "841de06",
+  "scope": "Live recognition, local fixed queries, iOS offline Cantonese voice input",
+  "simulated_checks": ["region and label filters", "invalid geometry", "unsupported questions", "offline-only request", "latest frame at answer time", "withdraw changed position", "cancel and late transcript", "stale frame", "denial and typed fallback", "single accessibility announcement"],
+  "flutter_test_no_pub": {"passed": 761, "skipped": 8, "failed": 0},
+  "flutter_analyze_no_pub": "passed",
+  "info_plist_lint": "passed",
+  "flutter_build_ios_simulator_debug_no_pub": "passed",
+  "pending": ["physical iPhone", "first-use permissions", "Cantonese speech recognition", "VoiceOver focus and spoken output"]
+}

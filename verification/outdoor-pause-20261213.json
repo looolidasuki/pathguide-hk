@@ -1,0 +1,21 @@
+{
+  "sourceBaseline": "66944275ad87a722fd2259b36a6d8c0070a63fc4",
+  "scope": "Round 8, verify an outdoor recording pause before resuming in the same segment",
+  "checks": {
+    "flutter analyze --no-pub": "passed",
+    "flutter test --no-pub --dart-define=SCENE_DESCRIPTION_ENABLED=true --reporter expanded": {"passed": 708, "skipped": 0},
+    "flutter build ios --simulator --no-pub --dart-define=SCENE_DESCRIPTION_ENABLED=true": "passed with flutter_tts Swift Package Manager compatibility warning"
+  },
+  "syntheticCoverage": [
+    "Before the change the first post-pause fix immediately became a track point. Now two consistent new fixes are required, with no distance or time added for the wait.",
+    "A same-place retry retained one segment and replay eligibility after serialization. A note captured before the pause could not be attached after resuming.",
+    "A remote position, cached sample, moving sample, duplicate, imprecise observation, timeout, background transition or permission loss cannot complete the location check.",
+    "An expired pre-pause position warns that continuing will split the route and prevent replay.",
+    "Mock VoiceOver announcements covered pause, mismatch, repeat, recovery and save eligibility. English app speech and cancel, timeout and save controls were checked at 320 by 568 with double text size."
+  ],
+  "limitations": [
+    "No installation, human VoiceOver or Screen Curtain acceptance or supervised real-world walking.",
+    "The 8 m accuracy, 5 m pause radius, 3 m sample separation and 15 s check timeout are provisional. Nearby paths and correlated GPS errors require field testing.",
+    "No change to historical drafts or permission to record in the background."
+  ]
+}

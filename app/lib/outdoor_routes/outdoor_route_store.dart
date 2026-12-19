@@ -1,8 +1,8 @@
 import 'dart:convert';
-import 'dart:math';
 
 import '../route_memory/encrypted_route_store.dart';
 import '../route_memory/route_package.dart';
+import '../route_memory/route_token.dart';
 import 'outdoor_track.dart';
 
 class OutdoorRouteStore {
@@ -12,13 +12,7 @@ class OutdoorRouteStore {
   static Future<OutdoorRouteStore> open() async =>
       OutdoorRouteStore(await EncryptedRouteStore.open(outdoor: true));
 
-  static String newId() {
-    final random = Random.secure();
-    return List.generate(
-      16,
-      (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
-    ).join();
-  }
+  static String newId() => newRouteToken();
 
   Future<RouteLibraryListing> list() => store.list();
 

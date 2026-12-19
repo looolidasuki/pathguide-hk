@@ -62,7 +62,8 @@ class FlutterTtsSpeaker implements Speaker {
   String? _resolved;
   Completer<void>? _pendingSpeech;
 
-  void _finishSpeech() {
+  void _finishSpeech([TtsPlaybackEvent? event]) {
+    if (event != null && _pendingSpeech != null) onPlaybackEvent?.call(event);
     final pending = _pendingSpeech;
     _pendingSpeech = null;
     if (pending != null && !pending.isCompleted) pending.complete();
@@ -105,18 +106,8 @@ class FlutterTtsSpeaker implements Speaker {
         onPlaybackEvent?.call(TtsPlaybackEvent.started);
       }
     });
-    _tts.setCompletionHandler(() {
-      if (_pendingSpeech != null) {
-        onPlaybackEvent?.call(TtsPlaybackEvent.completed);
-      }
-      _finishSpeech();
-    });
-    _tts.setCancelHandler(() {
-      if (_pendingSpeech != null) {
-        onPlaybackEvent?.call(TtsPlaybackEvent.cancelled);
-      }
-      _finishSpeech();
-    });
+    _tts.setCompletionHandler(() => _finishSpeech(TtsPlaybackEvent.completed));
+    _tts.setCancelHandler(() => _finishSpeech(TtsPlaybackEvent.cancelled));
     _tts.setErrorHandler((message) {
       final pending = _pendingSpeech;
       _pendingSpeech = null;
@@ -222,10 +213,7 @@ class FlutterTtsSpeaker implements Speaker {
   @override
   Future<void> stop() async {
     ++_speechGeneration;
-    if (_pendingSpeech != null) {
-      onPlaybackEvent?.call(TtsPlaybackEvent.cancelled);
-    }
-    _finishSpeech();
+    _finishSpeech(TtsPlaybackEvent.cancelled);
     try {
       await _tts.stop();
     } catch (_) {

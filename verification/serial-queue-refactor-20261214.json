@@ -1,0 +1,20 @@
+{
+  "dateHongKong": "2026-12-14",
+  "baseCommit": "04c1f4ae3d69acb84c0a01ca713d3fd8353d0af9",
+  "summary": "共用循序執行邏輯，保留各資源的排隊範圍。",
+  "netProductionLinesRemoved": 22,
+  "netTestLinesAdded": 43,
+  "regressions": [
+    "操作失敗後下一項繼續，獨立隊列不受阻。",
+    "同一目錄的兩個回饋儲存實例同時寫入仍保留兩份草稿。"
+  ],
+  "checks": {
+    "flutterAnalyzeChangedFiles": 11,
+    "scopedTests": 87,
+    "flutterTestsWithSceneDescriptionEnabled": 755,
+    "iOSSimulatorBuild": "passed"
+  },
+  "limitations": [
+    "未驗收真機 VoiceOver、語音搶佔及測距。"
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "dateHongKong": "2026-12-13",
+  "summary": "第十四輪修正導航阻擋或打斷物件播報後的漏報。導航完結後按新畫面再判斷，未排隊補播。真機聽感及 VoiceOver 待驗。",
+  "checks": {
+    "before": "Both newly added tests failed before the change.",
+    "command": "flutter test --no-pub --dart-define=SCENE_DESCRIPTION_ENABLED=true --reporter expanded test/announcer_test.dart test/speech_coordinator_test.dart test/navigation_recognition_test.dart test/recognition_session_test.dart test/ios_demo_test.dart test/outdoor_route_page_test.dart",
+    "passed": 94
+  },
+  "limitations": [
+    "VoiceOver submission cannot confirm audible playback. Test on a device with interruptions."
+  ]
+}

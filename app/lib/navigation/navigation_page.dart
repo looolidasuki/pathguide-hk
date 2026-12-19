@@ -1,3 +1,4 @@
+import '../ui/screen_reader.dart';
 import '../l10n/app_language.dart';
 import '../feedback/feedback_page.dart';
 import '../feedback/feedback_trace.dart';
@@ -5,9 +6,9 @@ import '../feedback/feedback_trace.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/semantics.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../mall/mall_page.dart' show MallPlan;
 import '../menu/menu_reader.dart';
 import '../settings/app_settings.dart';
 import '../tts/announcer.dart';
@@ -16,15 +17,16 @@ import '../tts/speech_coordinator.dart';
 import '../vision/recognition_session.dart';
 import '../vision/vision_source.dart';
 import '../vision/platform_vision.dart';
-import '../vision/vision_preview.dart';
+import 'navigation_camera_preview.dart';
 import '../vision/result_summary.dart';
-import '../overlay/box_painter.dart';
-import '../vision/detection.dart';
 import 'destination_store.dart';
 import 'navigation_controller.dart';
 import 'navigation_models.dart';
+import 'navigation_help.dart';
 import 'navigation_services.dart';
 import 'platform_navigation.dart';
+
+enum _EndChoice { finish, indoor }
 
 class NavigationPage extends StatefulWidget {
   const NavigationPage({
@@ -35,11 +37,15 @@ class NavigationPage extends StatefulWidget {
     this.speaker,
     this.mapBuilder,
     this.onTaskChanged,
+    this.chooseIndoor,
+    this.onIndoor,
     this.visionFactory,
     this.speechSuspended = false,
     this.onBack,
   });
   final VoidCallback? onBack;
+  final Future<MallPlan?> Function()? chooseIndoor;
+  final ValueChanged<MallPlan?>? onIndoor;
   final AppSettings settings;
   final NavigationController? controller;
   final SpeechInputService? speech;
@@ -77,6 +83,8 @@ class _NavigationPageState extends State<NavigationPage>
   int _backendGeneration = 0;
   bool _foreground = true, _listening = false;
   bool _confirmingEnd = false;
+  MallPlan? _indoor;
+  Place? _plannedFor;
   bool _recognize = false;
   late final SpeechCoordinator _voiceOutput;
   late final RecognitionSession _recognition;
@@ -87,6 +95,7 @@ class _NavigationPageState extends State<NavigationPage>
     WidgetsBinding.instance.addObserver(this);
     _voiceOutput = SpeechCoordinator(_NavigationOutput(this));
     _recognition = RecognitionSession(
+      speakObjects: () => widget.settings.objectSpeech,
       createSource: widget.visionFactory ?? () => PlatformVision(),
       announcer: Announcer(
         speaker: _voiceOutput.channel(SpeechChannel.environment),
@@ -98,12 +107,32 @@ class _NavigationPageState extends State<NavigationPage>
     unawaited(_nav.initialize());
   }
 
+  String? _cameraNotice;
   void _visionChanged() {
     if (!mounted) return;
     if (!_recognition.ready || _recognition.frame == null) {
       unawaited(_voiceOutput.stop(SpeechChannel.environment));
     }
+    _cameraNotice = _recognition.failureNotice;
+    _announceCameraNotice();
     setState(() {});
+  }
+
+  void _announceCameraNotice() {
+    final notice = _cameraNotice;
+    if (notice == null ||
+        _blocked ||
+        _voiceOutput.owner == SpeechChannel.navigation) {
+      return;
+    }
+    _cameraNotice = null;
+    unawaited(
+      _voiceOutput.speakStatus(
+        notice,
+        isCurrent: () =>
+            mounted && !_blocked && _recognition.failureNotice == notice,
+      ),
+    );
   }
 
   bool get _blocked =>
@@ -129,11 +158,20 @@ class _NavigationPageState extends State<NavigationPage>
   }
 
   void _settingsChanged() {
+    _recognition.announcer.minSpeakScore = widget.settings.speakThreshold;
+    if (!widget.settings.objectSpeech) {
+      _recognition.announcer.enabled = false;
+      unawaited(_voiceOutput.stopOwned(SpeechChannel.environment));
+    }
     if (mounted) setState(() {});
   }
 
   void _changed() {
     if (!mounted) return;
+    if (!identical(_nav.destination, _plannedFor)) {
+      _plannedFor = null;
+      _indoor = null;
+    }
     if (widget.settings.feedbackEnabled && _nav.hasTask) {
       final fix = _nav.fix;
       _feedback.context = {
@@ -154,7 +192,9 @@ class _NavigationPageState extends State<NavigationPage>
     if (_lastAnnouncement != _nav.announcementId) {
       _lastAnnouncement = _nav.announcementId;
       final text = _nav.announcement;
-      if (text != null && !_blocked) unawaited(_say(text));
+      if (text != null && !_blocked) {
+        unawaited(_say(_nav.canConfirmEntrance ? _entrancePrompt(text) : text));
+      }
     }
     setState(() {});
   }
@@ -175,6 +215,7 @@ class _NavigationPageState extends State<NavigationPage>
       return;
     }
     await _voiceOutput.channel(SpeechChannel.navigation).speak(text);
+    if (mounted) _announceCameraNotice();
   }
 
   Future<void> _outputSpeak(String text) async {
@@ -184,11 +225,7 @@ class _NavigationPageState extends State<NavigationPage>
     try {
       if (MediaQuery.accessibleNavigationOf(context)) {
         _feedback.submitted(text, voiceOver: true);
-        await SemanticsService.sendAnnouncement(
-          View.of(context),
-          text,
-          Directionality.of(context),
-        );
+        await context.announceToScreenReader(text);
       } else {
         final tts = _speaker;
         if (tts is FlutterTtsSpeaker) {
@@ -351,40 +388,111 @@ class _NavigationPageState extends State<NavigationPage>
     return result;
   }
 
+  String _entrancePrompt(String fallback) {
+    if (widget.onIndoor == null) return fallback;
+    return [
+      context.tr('已接近目的地，請自行確認入口。'),
+      if (_indoor case final plan?) plan.summary,
+      context.tr('按「核對入口或結束」可接續室內導航。'),
+    ].join(' ');
+  }
+
+  String _repeatInstruction() => _nav.canConfirmEntrance
+      ? _entrancePrompt(_nav.nextInstruction())
+      : _nav.nextInstruction();
+
+  Future<void> _planIndoor() async {
+    final place = _nav.destination;
+    if (place == null || _nav.state != NavigationState.preview) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    unawaited(_stop());
+    final plan = await widget.chooseIndoor!();
+    if (!mounted || plan == null || !identical(_nav.destination, place)) return;
+    setState(() {
+      _plannedFor = place;
+      _indoor = plan;
+    });
+  }
+
   Future<void> _end() async {
     if (_confirmingEnd) return;
     _confirmingEnd = true;
     _syncRecognition();
-    // Mute immediately; a slow native stop must not delay the confirmation.
     unawaited(_stop());
-    if (!mounted) return;
-    final yes = await showDialog<bool>(
+    final session = _nav.session;
+    final offerIndoor = widget.onIndoor != null && _nav.canConfirmEntrance;
+    bool validEntrance() =>
+        offerIndoor &&
+        identical(session, _nav.session) &&
+        _nav.canConfirmEntrance;
+    final choice = await showDialog<_EndChoice>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const AppText('結束導航？'),
-        actions: [
-          TextButton(
-            autofocus: true,
-            onPressed: () => Navigator.pop(context, false),
-            child: const AppText('繼續導航'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const AppText('確認結束'),
-          ),
-        ],
+      builder: (context) => ListenableBuilder(
+        listenable: _nav,
+        builder: (context, _) => AlertDialog(
+          scrollable: true,
+          title: const AppText('結束導航？'),
+          content: !offerIndoor
+              ? null
+              : Semantics(
+                  liveRegion: true,
+                  child: validEntrance()
+                      ? Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const AppText('請自行核對商場入口。接續室內導航會結束戶外導航，再核對起點及面向。'),
+                            if (_indoor case final plan?) Text(plan.summary),
+                          ],
+                        )
+                      : const AppText('未能確認仍在目的地附近，暫時不能接續室內導航。'),
+                ),
+          actions: [
+            TextButton(
+              autofocus: true,
+              onPressed: () => Navigator.pop(context),
+              child: const AppText('繼續導航'),
+            ),
+            if (validEntrance())
+              FilledButton(
+                onPressed: () => Navigator.pop(context, _EndChoice.indoor),
+                child: const AppText('已核對入口，接續室內導航'),
+              ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, _EndChoice.finish),
+              child: const AppText('確認結束'),
+            ),
+          ],
+        ),
       ),
     );
-    _confirmingEnd = false;
-    _syncRecognition();
     if (!mounted) return;
-    if (yes == true) {
-      await _stop();
-      await _nav.end();
-    } else if (_foreground &&
-        (_nav.state == NavigationState.navigating ||
-            _nav.state == NavigationState.nearby)) {
-      await _say(_nav.nextInstruction());
+    final indoor = choice == _EndChoice.indoor;
+    final plan = _indoor;
+    var finished = false;
+    try {
+      if (choice != null && (!indoor || (_foreground && validEntrance()))) {
+        // Keep recognition suspended through teardown. Cancelling is the only
+        // path that may resume the outdoor camera.
+        await Future.wait([
+          _stop(),
+          _recognition.setRunning(false),
+          _nav.end(),
+        ]);
+        finished = true;
+      }
+    } finally {
+      _confirmingEnd = false;
+      if (mounted) _syncRecognition();
+    }
+    if (!mounted || !_foreground) return;
+    if (finished) {
+      if (indoor &&
+          _nav.state == NavigationState.idle &&
+          ModalRoute.of(context)?.isCurrent == true) {
+        widget.onIndoor?.call(plan);
+      }
+    } else if (_nav.hasTask) {
+      await _say(_repeatInstruction());
     }
   }
 
@@ -477,14 +585,20 @@ class _NavigationPageState extends State<NavigationPage>
                 child: AppText(text),
               ),
       );
+
+  bool get _canChooseDestination => !_nav.busy && !_listening;
+
+  VoidCallback? _destinationTap(VoidCallback select) {
+    if (!_canChooseDestination) return null;
+    return () {
+      FocusManager.instance.primaryFocus?.unfocus();
+      select();
+    };
+  }
+
   Widget _saved(SavedDestination saved, {required bool favorite}) => ListTile(
     title: AppText(saved.label),
-    onTap: _nav.busy || _listening
-        ? null
-        : () {
-            FocusManager.instance.primaryFocus?.unfocus();
-            _nav.selectSaved(saved);
-          },
+    onTap: _destinationTap(() => _nav.selectSaved(saved)),
     trailing: favorite
         ? PopupMenuButton<String>(
             tooltip: context.tr('管理 ${saved.label}'),
@@ -517,6 +631,12 @@ class _NavigationPageState extends State<NavigationPage>
     }
   }
 
+  void _pauseForHelp() {
+    _pending = null;
+    unawaited(_stop());
+    unawaited(_nav.pause());
+  }
+
   Future<void> _pause() async {
     await _stop();
     await _nav.pause();
@@ -534,7 +654,9 @@ class _NavigationPageState extends State<NavigationPage>
     final poor = nav.state == NavigationState.locationPoor;
     final nearby = nav.state == NavigationState.nearby;
     final guiding = nav.state == NavigationState.navigating;
-    final instruction = guiding ? nav.progress!.instruction : nav.message;
+    final instruction = guiding
+        ? nav.progress!.turnPrompt ?? nav.progress!.instruction
+        : nav.message;
     return Material(
       key: const ValueKey('navigation-controls'),
       elevation: 8,
@@ -546,11 +668,21 @@ class _NavigationPageState extends State<NavigationPage>
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              AppText(
-                instruction,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.titleMedium,
+              Row(
+                children: [
+                  Expanded(
+                    child: AppText(
+                      instruction,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                  ),
+                  NavigationHelpButton(
+                    pause: _pauseForHelp,
+                    resumeHint: '關閉求助後，按「繼續導航」重新定位。',
+                  ),
+                ],
               ),
               if (guiding)
                 AppText(
@@ -580,7 +712,7 @@ class _NavigationPageState extends State<NavigationPage>
                             ? null
                             : poor
                             ? _retryGuidance
-                            : () => _say(nav.nextInstruction()),
+                            : () => _say(_repeatInstruction()),
                       ),
                     ),
                     const SizedBox(width: 8),
@@ -595,7 +727,14 @@ class _NavigationPageState extends State<NavigationPage>
                     Expanded(child: _button('暫停導航', _pause)),
                     const SizedBox(width: 8),
                   ],
-                  Expanded(child: _button(nearby ? '確認入口並結束' : '結束導航', _end)),
+                  Expanded(
+                    child: _button(
+                      nearby
+                          ? (widget.onIndoor == null ? '確認入口並結束' : '核對入口或結束')
+                          : '結束導航',
+                      _end,
+                    ),
+                  ),
                 ],
               ),
             ],
@@ -609,6 +748,7 @@ class _NavigationPageState extends State<NavigationPage>
   Widget build(BuildContext context) {
     final nav = _nav, route = nav.route, place = nav.destination;
     final hasTask = nav.hasTask;
+    final previewReady = nav.state == NavigationState.preview && route != null;
     return SafeArea(
       child: Column(
         children: [
@@ -623,13 +763,13 @@ class _NavigationPageState extends State<NavigationPage>
                     child: TextButton.icon(
                       onPressed: widget.onBack,
                       icon: const Icon(Icons.arrow_back),
-                      label: const AppText('返回首頁'),
+                      label: const AppText('返回戶外導航'),
                     ),
                   ),
                 Semantics(
                   header: true,
                   child: AppText(
-                    '路線導航',
+                    '搜尋步行目的地',
                     style: Theme.of(context).textTheme.headlineMedium,
                   ),
                 ),
@@ -657,31 +797,11 @@ class _NavigationPageState extends State<NavigationPage>
                   ),
                   if (_recognize) ...[
                     AppText(_recognition.status),
-                    const AppText('辨識只提供物件名稱；未量度距離，不提供避障指令。'),
+                    const AppText('辨識提供物件名稱及可確認的畫面方位。未量度距離，不提供避障指令。'),
                     if (_recognition.ready)
                       SizedBox(
                         height: 220,
-                        child: LayoutBuilder(
-                          builder: (context, constraints) => Stack(
-                            fit: StackFit.expand,
-                            children: [
-                              const VisionPreview(),
-                              CustomPaint(
-                                painter: DetectionBoxPainter(
-                                  mapped: mapDetectionsToScreen(
-                                    detections:
-                                        _recognition.frame?.detections ?? [],
-                                    fit: DisplayFit.contain(
-                                      frame: _recognition.source!.frameSize,
-                                      view: constraints.biggest,
-                                    ),
-                                  ),
-                                  showLabels: false,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
+                        child: NavigationCameraPreview(session: _recognition),
                       ),
                     AppText(
                       resultSummary(
@@ -694,7 +814,7 @@ class _NavigationPageState extends State<NavigationPage>
                 if (!hasTask) ...[
                   TextField(
                     controller: _query,
-                    enabled: !_listening && !nav.busy,
+                    enabled: _canChooseDestination,
                     decoration: InputDecoration(
                       labelText: context.tr('搜尋目的地'),
                       hintText: context.tr('輸入香港地點或地址'),
@@ -704,9 +824,7 @@ class _NavigationPageState extends State<NavigationPage>
                   ),
                   _button(
                     '搜尋',
-                    !nav.busy && !_listening
-                        ? () => _search(_query.text)
-                        : null,
+                    _canChooseDestination ? () => _search(_query.text) : null,
                     primary: true,
                   ),
                   if (nav.busy) _button('取消查詢', () => nav.end()),
@@ -729,12 +847,7 @@ class _NavigationPageState extends State<NavigationPage>
                     ListTile(
                       title: Text(result.name),
                       subtitle: Text(result.address),
-                      onTap: nav.busy || _listening
-                          ? null
-                          : () {
-                              FocusManager.instance.primaryFocus?.unfocus();
-                              nav.select(result);
-                            },
+                      onTap: _destinationTap(() => nav.select(result)),
                     ),
                 ],
                 if (place != null) ...[
@@ -746,6 +859,24 @@ class _NavigationPageState extends State<NavigationPage>
                     ),
                   ),
                   Text(place.address),
+                  if (_indoor case final plan?) ...[
+                    Semantics(liveRegion: true, child: Text(plan.summary)),
+                    const AppText('室內路線由你選擇，請核對戶外目的地是否對應商場入口。'),
+                    if (!hasTask)
+                      _button(
+                        '取消預選室內路線',
+                        () => setState(() {
+                          _plannedFor = null;
+                          _indoor = null;
+                        }),
+                      ),
+                  ],
+                  if (widget.chooseIndoor != null &&
+                      nav.state == NavigationState.preview)
+                    _button(
+                      _indoor == null ? '預選室內路線' : '更改室內路線',
+                      _listening ? null : _planIndoor,
+                    ),
                   if (route != null) ...[
                     AppText(
                       '全程約 ${route.distance.round()} 米，出發預估約 ${(route.duration / 60).ceil()} 分鐘。',
@@ -773,13 +904,10 @@ class _NavigationPageState extends State<NavigationPage>
                   ],
                   if (!hasTask)
                     _button(
-                      nav.state == NavigationState.preview && route != null
-                          ? '開始導航'
-                          : '重新取得路線',
-                      nav.busy || _listening
+                      previewReady ? '開始導航' : '重新取得路線',
+                      !_canChooseDestination
                           ? null
-                          : nav.state == NavigationState.preview &&
-                                route != null
+                          : previewReady
                           ? nav.start
                           : nav.retryPreview,
                       primary: true,

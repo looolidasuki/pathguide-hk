@@ -5,14 +5,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pathguide/route_memory/encrypted_route_store.dart';
-import 'package:pathguide/route_memory/recorded_route_controller.dart';
-import 'package:pathguide/route_memory/route_journey_page.dart';
 import 'package:pathguide/route_memory/route_observation_source.dart';
 import 'package:pathguide/route_memory/route_package.dart';
 import 'package:pathguide/settings/app_settings.dart';
 
 import 'captured_route_store_test.dart'
     show TestVault, capturedDocument, capturedMedia;
+import 'legacy/recorded_route_controller.dart';
+import 'legacy/route_journey_page.dart';
 import 'route_camera_fixture.dart';
 
 void main() {

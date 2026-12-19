@@ -1,0 +1,12 @@
+{
+  "sourceBaseline": "e37477cdffa8a8aedea09f13e1374fec0677572c",
+  "scope": "Account operation lifecycle, confirmation dialogs and native vision parsing",
+  "appLibDiff": {"insertions": 107, "deletions": 173},
+  "checks": {
+    "flutter analyze --no-pub (8 changed Dart files)": "passed",
+    "flutter test --no-pub --dart-define=SCENE_DESCRIPTION_ENABLED=true --reporter expanded": {"passed": 734},
+    "targeted rerun after adding mixed numeric IDs, invalid IDs and zero-width boxes to platform_mapping_test.dart": {"files": ["platform_mapping_test.dart", "account_controller_test.dart"], "passed": 21},
+    "flutter build ios --simulator --no-pub --dart-define=SCENE_DESCRIPTION_ENABLED=true": "passed with flutter_tts Swift Package Manager compatibility warning"
+  },
+  "limitations": "No physical device, live account, VoiceOver or real camera acceptance. No performance benchmark."
+}

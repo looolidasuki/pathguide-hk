@@ -1,8 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/semantics.dart';
 
+import '../ui/screen_reader.dart';
 import '../settings/app_settings.dart';
 import '../tts/announcer.dart';
 import '../tts/flutter_tts_speaker.dart';
@@ -168,11 +168,7 @@ class _GraphReplayPageState extends State<GraphReplayPage>
     });
     try {
       if (MediaQuery.accessibleNavigationOf(context)) {
-        await SemanticsService.sendAnnouncement(
-          View.of(context),
-          text,
-          Directionality.of(context),
-        );
+        await context.announceToScreenReader(text);
       } else {
         final speaker = _speaker;
         if (speaker is FlutterTtsSpeaker) {

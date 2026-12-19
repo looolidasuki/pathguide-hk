@@ -4,6 +4,7 @@ import CoreVideo
 import CoreImage
 import CryptoKit
 import CoreLocation
+import CoreMotion
 import MapKit
 import ImageIO
 @testable import Runner
@@ -11,6 +12,44 @@ import UIKit
 import XCTest
 
 class RunnerTests: XCTestCase {
+  func testOutdoorFacingRequiresFreshStableUprightRearCamera() {
+    var window = OutdoorHeadingWindow()
+    func sample(_ t: Double, _ degrees: Double, calibrated: Bool = true, moving: Bool = false,
+                age: Double = 0, upright: Bool = true) -> Double? {
+      let a = degrees * .pi / 180
+      // Device axes in north, west, up coordinates. The back camera looks along -Z.
+      let matrix = CMRotationMatrix(m11: -sin(a), m12: -cos(a), m13: 0,
+                                    m21: 0, m22: 0, m23: 1,
+                                    m31: -cos(a), m32: sin(a), m33: 0)
+      return window.add(matrix: matrix, gravity: CMAcceleration(x: 0, y: upright ? -1 : 0, z: 0),
+                        calibrated: calibrated, still: !moving, time: t, now: t + age)
+    }
+    for i in 0...5 { XCTAssertNil(sample(Double(i) / 10, 359)) }
+    XCTAssertEqual(sample(0.7, 1) ?? -1, 1, accuracy: 0.001)
+    XCTAssertNil(sample(0.8, 90))
+    for i in 9...16 { _ = sample(Double(i) / 10, 90) }
+    XCTAssertEqual(sample(1.7, 90) ?? -1, 90, accuracy: 0.001)
+    XCTAssertNil(sample(1.8, 90, calibrated: false))
+    XCTAssertNil(sample(1.9, 90))
+    for i in 20...30 { XCTAssertNil(sample(Double(i) / 10, 90, moving: true)) }
+    for i in 31...40 { XCTAssertNil(sample(Double(i) / 10, 90, age: 1)) }
+    for i in 41...50 { XCTAssertNil(sample(Double(i) / 10, 90, upright: false)) }
+    XCTAssertNil(sample(5.1, 270))
+    for i in 52...59 { _ = sample(Double(i) / 10, 270) }
+    XCTAssertEqual(sample(6, 270) ?? -1, 270, accuracy: 0.001)
+  }
+
+  func testOutdoorFacingWithoutRecordedLocationSessionIsUnavailable() {
+    let plugin = NavigationPlugin(messenger: NavigationTestMessenger(),
+                                  locationManager: NavigationTestLocationManager())
+    var replies = 0
+    plugin.handle(FlutterMethodCall(methodName: "checkStartHeading", arguments: nil)) {
+      replies += 1
+      XCTAssertNil($0)
+    }
+    XCTAssertEqual(replies, 1)
+  }
+
   func testMallStillnessRequiresContinuousFreshDataAtCameraExposure() {
     var window = MallStillnessWindow()
     func sample(_ time: Double, acceleration: Double = 0, rotation: Double = 0) {

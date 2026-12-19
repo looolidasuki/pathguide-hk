@@ -1,11 +1,11 @@
 import 'dart:async';
-import 'dart:math';
 import 'dart:ui' as ui;
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart';
 
 import 'route_platform_profile.dart';
+import 'route_token.dart';
 
 enum RouteCaptureStatus {
   idle,
@@ -34,8 +34,7 @@ enum RouteCaptureStatus {
     'running' => running,
     'captured' => captured,
     'stopped' => stopped,
-    'paused' => paused,
-    'interrupted' => paused,
+    'paused' || 'interrupted' => paused,
     'permission' => permission,
     'unsupported' => unsupported,
     'unavailable' => unavailable,
@@ -44,9 +43,8 @@ enum RouteCaptureStatus {
     'unknown_clock' => unknownClock,
     'stale_frame' => staleFrame,
     'future_frame' => futureFrame,
-    'cancelled' => cancelled,
+    'cancelled' || 'stale_request' => cancelled,
     'stop_unconfirmed' => stopUnconfirmed,
-    'stale_request' => cancelled,
     'bad_args' => invalid,
     _ => failed,
   };
@@ -82,6 +80,12 @@ class _RouteSession {
     'routeId': routeId,
     'routeVersion': routeVersion,
   };
+
+  bool matches(Map value) =>
+      value['session'] == id &&
+      value['generation'] == generation &&
+      value['routeId'] == routeId &&
+      value['routeVersion'] == routeVersion;
 }
 
 /// Native channel is the system seam. No model, file store or cloud operation
@@ -97,35 +101,21 @@ class RouteObservationSource {
   static final _rawEvents = _events.receiveBroadcastStream({
     'subscriber': 'route-camera-dart-stream',
   });
-  static String _newId() {
-    final random = Random.secure();
-    return List.generate(
-      16,
-      (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
-    ).join();
-  }
-
-  final _id = _newId();
+  final _id = newRouteToken();
   int _generation = 0, _request = 0;
   int _lastSequence = 0;
   String? _clockEpoch;
   _RouteSession? _current;
   _RouteSession? _unconfirmedStop;
   Future<RouteCaptureStatus>? _stopping;
-  Completer<RouteCaptureResult>? _pending;
-  String? _pendingId;
+  ({String id, Completer<RouteCaptureResult> reply})? _pending;
 
   Stream<RouteCaptureStatus> get events => !supported
       ? const Stream.empty()
       : _rawEvents
             .where((value) {
               final current = _current;
-              return current != null &&
-                  value is Map &&
-                  value['session'] == current.id &&
-                  value['generation'] == current.generation &&
-                  value['routeId'] == current.routeId &&
-                  value['routeVersion'] == current.routeVersion;
+              return current != null && value is Map && current.matches(value);
             })
             .map((value) => RouteCaptureStatus.parse((value as Map)['status']));
 
@@ -143,17 +133,7 @@ class RouteObservationSource {
   Future<RouteCaptureStatus> start({
     required String routeId,
     required int routeVersion,
-  }) => _start(routeId, routeVersion, trackWalking: false);
-
-  Future<RouteCaptureStatus> startWalking({
-    required String routeId,
-    required int routeVersion,
-  }) => _start(routeId, routeVersion, trackWalking: true);
-
-  Future<RouteCaptureStatus> _start(
-    String routeId,
-    int routeVersion, {
-    required bool trackWalking,
+    bool trackWalking = false,
   }) async {
     if (!supported) return RouteCaptureStatus.unsupported;
     if (_unconfirmedStop != null || _stopping != null) {
@@ -172,7 +152,7 @@ class RouteObservationSource {
         if (trackWalking) 'trackWalking': true,
       });
       if (_current != current) return RouteCaptureStatus.paused;
-      if (value['status'] == 'running' && !_matches(value, current)) {
+      if (value['status'] == 'running' && !current.matches(value)) {
         await stop();
         return RouteCaptureStatus.invalid;
       }
@@ -200,8 +180,7 @@ class RouteObservationSource {
     }
     final pending = Completer<RouteCaptureResult>();
     final id = '${current.id}-${current.generation}-capture-${++_request}';
-    _pending = pending;
-    _pendingId = id;
+    _pending = (id: id, reply: pending);
     final elapsed = Stopwatch()..start();
     unawaited(() async {
       RouteCaptureResult result;
@@ -265,27 +244,18 @@ class RouteObservationSource {
       if (_current != current) {
         result = const RouteCaptureResult(RouteCaptureStatus.cancelled);
       }
-      if (_pending == pending) {
-        _pending = null;
-        _pendingId = null;
-      }
+      if (_pending?.reply == pending) _pending = null;
       if (!pending.isCompleted) pending.complete(result);
     }());
     return pending.future;
   }
-
-  bool _matches(Map<String, Object?> value, _RouteSession current) =>
-      value['session'] == current.id &&
-      value['generation'] == current.generation &&
-      value['routeId'] == current.routeId &&
-      value['routeVersion'] == current.routeVersion;
 
   bool _validHeader(
     Map<String, Object?> h,
     _RouteSession current,
     String request,
   ) {
-    if (!_matches(h, current) ||
+    if (!current.matches(h) ||
         h['requestId'] != request ||
         h['startRequestId'] != current.startRequest ||
         h['source'] != RoutePlatform.camera.source ||
@@ -348,16 +318,15 @@ class RouteObservationSource {
   }
 
   void _cancelLocal() {
-    final pending = _pending;
+    final pending = _pending?.reply;
     _pending = null;
-    _pendingId = null;
     if (pending != null && !pending.isCompleted) {
       pending.complete(const RouteCaptureResult(RouteCaptureStatus.cancelled));
     }
   }
 
   Future<void> cancelCapture() async {
-    final current = _current, id = _pendingId;
+    final current = _current, id = _pending?.id;
     _cancelLocal();
     if (current != null && id != null && supported) {
       try {
@@ -380,7 +349,7 @@ class RouteObservationSource {
     final operation = () async {
       try {
         final reply = await _invoke('stop', current.args('stop'));
-        return reply['status'] == 'stopped' && _matches(reply, current)
+        return reply['status'] == 'stopped' && current.matches(reply)
             ? RouteCaptureStatus.stopped
             : RouteCaptureStatus.stopUnconfirmed;
       } catch (_) {

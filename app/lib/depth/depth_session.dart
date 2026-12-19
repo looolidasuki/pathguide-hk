@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import '../serial_queue.dart';
 import 'depth_model.dart';
 import 'depth_objects.dart';
 
@@ -70,7 +71,7 @@ class DepthSession extends ChangeNotifier {
   int _generation = 0;
   String _token = '';
   bool _disposed = false;
-  Future<void> _operations = Future.value();
+  final _operations = SerialQueue();
   final _window = <({double time, double range})>[];
   final _objects = DepthObjects();
   List<DepthObject> get objects => _objects.snapshot;
@@ -95,10 +96,10 @@ class DepthSession extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
-  Future<void> _enqueue(Future<void> Function() task) {
-    final next = _operations.then((_) => task());
-    _operations = next.catchError((Object _) {});
-    return next;
+  Future<void> _stopSource() async {
+    await _subscription?.cancel();
+    _subscription = null;
+    await source.stop();
   }
 
   Future<void> start({bool recognizeObjects = false}) async {
@@ -113,37 +114,37 @@ class DepthSession extends ChangeNotifier {
     _lastTimestamp = null;
     _clear('starting');
     _changed();
-    await _enqueue(() async {
-      await _subscription?.cancel();
-      _subscription = null;
-      await source.stop();
-      if (_disposed || generation != _generation) return;
-      _subscription = source.frames.listen(
-        (event) {
-          if (generation == _generation) _onFrame(event);
-        },
-        onError: (Object _) => _fail(generation),
-        onDone: () => _fail(generation),
-      );
-      // Issuing start is ordered, but the permission dialog must not block
-      // a later stop from reaching native code when this page is left.
-      unawaited(
-        source
-            .start(token, objects: recognizeObjects)
-            .then((result) {
-              if (_disposed || generation != _generation) return;
-              if (result != 'running') {
-                running = false;
-                _clear(result);
-              } else if (status == 'starting') {
-                status = 'waiting';
-                _armExpiry();
-              }
-              _changed();
-            })
-            .catchError((Object _) => _fail(generation)),
-      );
-    }).catchError((Object _) => _fail(generation));
+    await _operations
+        .run(() async {
+          await _stopSource();
+          if (_disposed || generation != _generation) return;
+          _subscription = source.frames.listen(
+            (event) {
+              if (generation == _generation) _onFrame(event);
+            },
+            onError: (Object _) => _fail(generation),
+            onDone: () => _fail(generation),
+          );
+          // Issuing start is ordered, but the permission dialog must not block
+          // a later stop from reaching native code when this page is left.
+          unawaited(
+            source
+                .start(token, objects: recognizeObjects)
+                .then((result) {
+                  if (_disposed || generation != _generation) return;
+                  if (result != 'running') {
+                    running = false;
+                    _clear(result);
+                  } else if (status == 'starting') {
+                    status = 'waiting';
+                    _armExpiry();
+                  }
+                  _changed();
+                })
+                .catchError((Object _) => _fail(generation)),
+          );
+        })
+        .catchError((Object _) => _fail(generation));
   }
 
   void _fail(int generation) {
@@ -290,11 +291,7 @@ class DepthSession extends ChangeNotifier {
     _lastTimestamp = null;
     _clear(reason);
     _changed();
-    await _enqueue(() async {
-      await _subscription?.cancel();
-      _subscription = null;
-      await source.stop();
-    }).catchError((Object _) {});
+    await _operations.run(_stopSource).catchError((Object _) {});
   }
 
   @override

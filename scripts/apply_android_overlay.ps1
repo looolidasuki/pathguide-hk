@@ -48,7 +48,7 @@
 [CmdletBinding()]
 param(
     [switch]$Check,
-    [string]$SourceRef = 'v1.12.2+32-android-sync.3'
+    [string]$SourceRef = 'v1.12.2+32-android-sync.5'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -1134,18 +1134,18 @@ Patch-Overlay 'app/android/app/src/main/kotlin/hk/pathguide/pathguide/VisionPlug
     '    // 舊 sampleRgb（最近一點取樣＋限幅範圍 YUV）已由 CameraPreprocess 取代，見其 JVM 對照測試。'
 ) -join $LF)
 
-Patch-Overlay 'app/lib/route_memory/recorded_route_controller.dart' 'recorded_route_controller.dart: 錄路／前處理 1' `
+Patch-Overlay 'app/test/legacy/recorded_route_controller.dart' 'recorded_route_controller.dart: 錄路／前處理 1' `
     (@(
-    'import ''route_learning_store.dart'';',
-    'import ''route_platform_profile.dart'';'
+    'import ''package:pathguide/route_memory/route_package.dart'';',
+    'import ''package:pathguide/route_memory/route_platform_profile.dart'';'
 ) -join $LF) `
-    'import ''route_learning_store.dart'';' `
+    'import ''package:pathguide/route_memory/route_package.dart'';' `
     (@(
-    'import ''route_learning_store.dart'';',
-    'import ''route_platform_profile.dart'';'
+    'import ''package:pathguide/route_memory/route_package.dart'';',
+    'import ''package:pathguide/route_memory/route_platform_profile.dart'';'
 ) -join $LF)
 
-Patch-Overlay 'app/lib/route_memory/recorded_route_controller.dart' 'recorded_route_controller.dart: 錄路／前處理 2' `
+Patch-Overlay 'app/test/legacy/recorded_route_controller.dart' 'recorded_route_controller.dart: 錄路／前處理 2' `
     (@(
     '          if (!_current(op) || !_running) return false;',
     '          if (distances.single < RoutePlatform.feature.duplicateDistance) {'
@@ -1186,18 +1186,15 @@ Patch-Overlay 'app/lib/route_memory/route_capture_page.dart' 'route_capture_page
     '                                routeCameraPreview(),'
 ) -join $LF)
 
-Patch-Overlay 'app/lib/route_memory/route_journey_page.dart' 'route_journey_page.dart: 錄路／前處理 1' `
+Patch-Overlay 'app/test/legacy/route_journey_page.dart' 'route_journey_page.dart: 錄路／前處理 1' `
+    'import ''package:pathguide/route_memory/route_camera_preview.dart'';' `
+    'import ''route_learning_review_page.dart'';' `
     (@(
-    'import ''route_package.dart'';',
-    'import ''route_camera_preview.dart'';'
-) -join $LF) `
-    'import ''route_package.dart'';' `
-    (@(
-    'import ''route_package.dart'';',
-    'import ''route_camera_preview.dart'';'
+    'import ''route_learning_review_page.dart'';',
+    'import ''package:pathguide/route_memory/route_camera_preview.dart'';'
 ) -join $LF)
 
-Patch-Overlay 'app/lib/route_memory/route_journey_page.dart' 'route_journey_page.dart: 錄路／前處理 2' `
+Patch-Overlay 'app/test/legacy/route_journey_page.dart' 'route_journey_page.dart: 錄路／前處理 2' `
     (@(
     '                          widget.previewBuilder?.call(context) ??',
     '                          routeCameraPreview(),'
@@ -1561,18 +1558,18 @@ Patch-Overlay 'app/lib/ui/demo_page.dart' 'demo_page.dart: 2026-11-23 日常辨�
     '      source.threshold = _drawThreshold;'
 ) -join $LF)
 
-Patch-Overlay 'app/lib/ui/demo_page.dart' 'demo_page.dart: 2026-11-23 日常辨識畫框門檻＝播報門檻 5' `
+Patch-Overlay 'app/lib/ui/recognition_diagnostics.dart' 'recognition_diagnostics.dart: 2026-11-23 日常辨識畫框門檻＝播報門檻 5' `
     (@(
-    '                    ? Colors.redAccent',
-    '                    : (_diagnostics!.frameMaxScore >= _drawThreshold'
+    '                  ? Colors.redAccent',
+    '                  : diagnostics.frameMaxScore >= _drawThreshold'
 ) -join $LF) `
     (@(
-    '                    ? Colors.redAccent',
-    '                    : (_diagnostics!.frameMaxScore >= _threshold'
+    '                  ? Colors.redAccent',
+    '                  : diagnostics.frameMaxScore >= _threshold'
 ) -join $LF) `
     (@(
-    '                    ? Colors.redAccent',
-    '                    : (_diagnostics!.frameMaxScore >= _drawThreshold'
+    '                  ? Colors.redAccent',
+    '                  : diagnostics.frameMaxScore >= _drawThreshold'
 ) -join $LF)
 
 Patch-Overlay 'app/test/ios_demo_test.dart' 'ios_demo_test.dart: 2026-11-23 日常辨識畫框門檻＝播報門檻 1' `
@@ -1843,89 +1840,43 @@ Patch-Overlay 'app/lib/ui/demo_page.dart' 'demo_page.dart: 2026-11-23 日常辨�
 
 Patch-Overlay 'app/lib/ui/demo_page.dart' 'demo_page.dart: 2026-11-23 日常辨識行人門檻 0.80 3' `
     (@(
-    '        _pendingStatusAnnouncement == null;',
     '    final detections = dailyDetections(',
     '      frame.detections,',
     '      developerControls: widget.developerControls,',
     '      speakThreshold: widget.settings.speakThreshold,',
     '    );',
-    '    if (_announcer.enabled &&',
-    '        !_announcer.isSpeaking &&',
-    '        widget.settings.objectSpeech &&',
-    '        _announcer.onFrame(detections) != null) {'
+    '    late final summary = _summarize(detections);'
 ) -join $LF) `
+    '    late final summary = _summarize(frame.detections);' `
     (@(
-    '        _pendingStatusAnnouncement == null;',
-    '    if (_announcer.enabled &&',
-    '        !_announcer.isSpeaking &&',
-    '        widget.settings.objectSpeech &&',
-    '        _announcer.onFrame(frame.detections) != null) {'
-) -join $LF) `
-    (@(
-    '        _pendingStatusAnnouncement == null;',
     '    final detections = dailyDetections(',
     '      frame.detections,',
     '      developerControls: widget.developerControls,',
     '      speakThreshold: widget.settings.speakThreshold,',
     '    );',
-    '    if (_announcer.enabled &&',
-    '        !_announcer.isSpeaking &&',
-    '        widget.settings.objectSpeech &&',
-    '        _announcer.onFrame(detections) != null) {'
+    '    late final summary = _summarize(detections);'
 ) -join $LF)
 
-Patch-Overlay 'app/lib/ui/demo_page.dart' 'demo_page.dart: 2026-11-23 日常辨識行人門檻 0.80 3b（feedback 摘要）' `
-    (@(
-    '      _feedback.event(''detection'', {',
-    '        ''summary'': resultSummary(',
-    '          dailyDetections(',
-    '            frame.detections,',
-    '            developerControls: widget.developerControls,',
-    '            speakThreshold: widget.settings.speakThreshold,',
-    '          ),',
-    '          minScore: widget.settings.speakThreshold,',
-    '        ),',
-    '      });'
-) -join $LF) `
-    (@(
-    '      _feedback.event(''detection'', {',
-    '        ''summary'': resultSummary(',
-    '          frame.detections,',
-    '          minScore: widget.settings.speakThreshold,',
-    '        ),',
-    '      });'
-) -join $LF) `
-    (@(
-    '      _feedback.event(''detection'', {',
-    '        ''summary'': resultSummary(',
-    '          dailyDetections(',
-    '            frame.detections,',
-    '            developerControls: widget.developerControls,',
-    '            speakThreshold: widget.settings.speakThreshold,',
-    '          ),',
-    '          minScore: widget.settings.speakThreshold,',
-    '        ),',
-    '      });'
-) -join $LF)
+Patch-Overlay 'app/lib/ui/demo_page.dart' 'demo_page.dart: 2026-11-23 日常辨識行人門檻 0.80 3b（question 摘要）' `
+    '    if (question != null && _answerFor(question, detections) != _answer) {' `
+    '    if (question != null && _answerFor(question, frame.detections) != _answer) {' `
+    '    if (question != null && _answerFor(question, detections) != _answer) {'
 
 Patch-Overlay 'app/lib/ui/demo_page.dart' 'demo_page.dart: 2026-11-23 日常辨識行人門檻 0.80 4' `
     (@(
     '    setState(() {',
     '      _detections = detections;',
-    '      _readback = resultSummary(',
-    '        detections,'
+    '      _readback = summary;'
 ) -join $LF) `
     (@(
     '    setState(() {',
     '      _detections = frame.detections;',
-    '      _readback = resultSummary(',
-    '        frame.detections,'
+    '      _readback = summary;'
 ) -join $LF) `
     (@(
     '    setState(() {',
     '      _detections = detections;',
-    '      _readback = resultSummary(',
-    '        detections,'
+    '      _readback = summary;'
 ) -join $LF)
 
 # ================================================================ 15. 2026-11-23 Android 路標錄音備註
@@ -1995,37 +1946,9 @@ Patch-Overlay 'app/lib/route_memory/route_audio_note_dialog.dart' 'route_audio_n
 # 補丁由 scripts/gen_overlay_section.py 產生並驗證逐字重現。
 
 Patch-Overlay 'app/lib/route_memory/route_learning_store.dart' 'route_learning_store.dart: 2026-11-23 Android 本機路標候選（學習庫） 1' `
+    'import ''route_platform_profile.dart'';' `
+    'import ''route_file_policy.dart'';' `
     (@(
-    'import ''dart:math'';',
-    '',
-    'import ''package:crypto/crypto.dart'';',
-    'import ''package:cryptography/cryptography.dart'';',
-    'import ''package:flutter/foundation.dart'';',
-    'import ''package:path_provider/path_provider.dart'';',
-    '',
-    'import ''encrypted_route_store.dart'';',
-    'import ''route_file_policy.dart'';',
-    'import ''route_platform_profile.dart'';'
-) -join $LF) `
-    (@(
-    'import ''dart:math'';',
-    'import ''dart:typed_data'';',
-    '',
-    'import ''package:crypto/crypto.dart'';',
-    'import ''package:cryptography/cryptography.dart'';',
-    '',
-    'import ''encrypted_route_store.dart'';',
-    'import ''route_file_policy.dart'';'
-) -join $LF) `
-    (@(
-    'import ''dart:math'';',
-    '',
-    'import ''package:crypto/crypto.dart'';',
-    'import ''package:cryptography/cryptography.dart'';',
-    'import ''package:flutter/foundation.dart'';',
-    'import ''package:path_provider/path_provider.dart'';',
-    '',
-    'import ''encrypted_route_store.dart'';',
     'import ''route_file_policy.dart'';',
     'import ''route_platform_profile.dart'';'
 ) -join $LF)
@@ -2124,7 +2047,7 @@ Patch-Overlay 'app/lib/route_memory/route_learning_store.dart' 'route_learning_s
     '          )) {'
 ) -join $LF)
 
-Patch-Overlay 'app/lib/route_memory/route_journey_page.dart' 'route_journey_page.dart: 2026-11-23 Android 本機路標候選（學習庫） 1' `
+Patch-Overlay 'app/test/legacy/route_journey_page.dart' 'route_journey_page.dart: 2026-11-23 Android 本機路標候選（學習庫） 1' `
     (@(
     'import ''dart:async'';',
     '',
@@ -2142,7 +2065,7 @@ Patch-Overlay 'app/lib/route_memory/route_journey_page.dart' 'route_journey_page
     'import ''package:flutter/material.dart'';'
 ) -join $LF)
 
-Patch-Overlay 'app/lib/route_memory/route_journey_page.dart' 'route_journey_page.dart: 2026-11-23 Android 本機路標候選（學習庫） 2' `
+Patch-Overlay 'app/test/legacy/route_journey_page.dart' 'route_journey_page.dart: 2026-11-23 Android 本機路標候選（學習庫） 2' `
     (@(
     '                  store: s,',
     '                  openLearningStore: RouteLearningStore.platformOpener,'
@@ -2270,9 +2193,9 @@ Patch-Overlay 'app/android/app/src/main/AndroidManifest.xml' 'AndroidManifest: A
 
 Patch-Overlay 'app/lib/ui/app_shell.dart' 'app_shell.dart: 2026-12-04 Android 開放戶外實錄與商場搵舖 1' `
     'import ''../route_memory/route_platform_profile.dart'';' `
-    'import ''../route_memory/route_journey_page.dart'';' `
+    'import ''../outdoor_routes/outdoor_route_list.dart'';' `
     (@(
-    'import ''../route_memory/route_journey_page.dart'';',
+    'import ''../outdoor_routes/outdoor_route_list.dart'';',
     'import ''../route_memory/route_platform_profile.dart'';'
 ) -join $LF)
 

@@ -1,0 +1,16 @@
+{
+  "sourceBaseline": "bd1484e0f97cab85aff21912a64449a0a19344ea",
+  "scope": "Destination selection, route projections, GPS recording and replay, start and nearby mark controls",
+  "appLibDiff": {"insertions": 139, "deletions": 165},
+  "checks": {
+    "flutter analyze --no-pub (7 changed Dart files)": "passed",
+    "targeted tests": {"passed": 84, "suites": ["outdoor_route", "outdoor_route_page", "navigation", "navigation_phase_b", "navigation_recognition", "navigation_help"]},
+    "flutter test --no-pub --dart-define=SCENE_DESCRIPTION_ENABLED=true --reporter expanded": {"passed": 741},
+    "flutter build ios --simulator --no-pub --dart-define=SCENE_DESCRIPTION_ENABLED=true": "passed with flutter_tts Swift Package Manager compatibility warning"
+  },
+  "regressions": [
+    "A six-second-old GPS sample is ignored during recording but invalidates replay facing until a fresh observation.",
+    "After expiry the first new fix supplies both position and accuracy for departure checks."
+  ],
+  "limitations": "No physical iPhone, VoiceOver, live GPS or outdoor walk acceptance. No performance benchmark."
+}

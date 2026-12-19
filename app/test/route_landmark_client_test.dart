@@ -73,6 +73,24 @@ void main() {
       c.dispose();
     },
   );
+  test('empty and oversized features never reach native comparison', () async {
+    var calls = 0;
+    messenger.setMockMethodCallHandler(channel, (_) async {
+      calls++;
+      return null;
+    });
+    final client = RouteLandmarkClient();
+    addTearDown(client.dispose);
+    final good = Uint8List.fromList([1]);
+    final invalid = throwsA(
+      isA<LandmarkFailure>().having((e) => e.code, 'code', 'invalid'),
+    );
+    for (final bad in [Uint8List(0), Uint8List(65537)]) {
+      await expectLater(client.compare(bad, [good]), invalid);
+      await expectLater(client.compare(good, [good, bad]), invalid);
+    }
+    expect(calls, 0);
+  });
   test(
     'malformed and partial distance vectors cannot produce a match',
     () async {
@@ -108,6 +126,7 @@ void main() {
       for (final change in [
         {'requestId': 'another'},
         {'featureRevision': 'unknown'},
+        {'preprocessRevision': 'unknown'},
         {'inputSha': 'wrong'},
       ]) {
         messenger.setMockMethodCallHandler(

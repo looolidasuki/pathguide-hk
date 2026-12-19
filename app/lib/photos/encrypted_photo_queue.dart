@@ -6,6 +6,7 @@ import 'package:cryptography/cryptography.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../serial_queue.dart';
 import 'photo_models.dart';
 
 /// One encrypted file per candidate. All operations are serialized; atomic rename
@@ -28,12 +29,7 @@ class EncryptedPhotoQueue implements PhotoQueue {
   final Future<Directory> Function() _directory;
   final FlutterSecureStorage _storage;
   final _cipher = AesGcm.with256bits();
-  Future<void> _tail = Future.value();
-  Future<T> _serial<T>(Future<T> Function() action) {
-    final next = _tail.then((_) => action());
-    _tail = next.then<void>((_) {}, onError: (Object _, StackTrace _) {});
-    return next;
-  }
+  final _queue = SerialQueue();
 
   Future<Directory> _dir() async {
     final root = await _directory();
@@ -61,7 +57,7 @@ class EncryptedPhotoQueue implements PhotoQueue {
   }
 
   @override
-  Future<List<QueuedPhoto>> read() => _serial(() async {
+  Future<List<QueuedPhoto>> read() => _queue.run(() async {
     final dir = await _dir();
     final key = await _key();
     final result = <QueuedPhoto>[];
@@ -109,7 +105,7 @@ class EncryptedPhotoQueue implements PhotoQueue {
     return result;
   });
   @override
-  Future<void> put(QueuedPhoto photo) => _serial(() async {
+  Future<void> put(QueuedPhoto photo) => _queue.run(() async {
     final dir = await _dir();
     final bytes = utf8.encode(
       jsonEncode({
@@ -136,24 +132,24 @@ class EncryptedPhotoQueue implements PhotoQueue {
     await pending.rename('${dir.path}/${photo.id}.enc');
   });
   @override
-  Future<void> remove(String id) => _serial(() async {
+  Future<void> remove(String id) => _queue.run(() async {
     final file = File('${(await _dir()).path}/${_safe(id)}.enc');
     if (await file.exists()) await file.delete();
   });
   @override
-  Future<bool> uploadsPaused() => _serial(
+  Future<bool> uploadsPaused() => _queue.run(
     () async =>
         await _storage.read(key: 'pathguide.photo_pause.$project') == 'true',
   );
   @override
-  Future<void> pauseUploads(bool paused) => _serial(
+  Future<void> pauseUploads(bool paused) => _queue.run(
     () => _storage.write(
       key: 'pathguide.photo_pause.$project',
       value: paused.toString(),
     ),
   );
   @override
-  Future<void> clear() => _serial(() async {
+  Future<void> clear() => _queue.run(() async {
     final dir = await _dir();
     await for (final file in dir.list()) {
       await file.delete(recursive: true);

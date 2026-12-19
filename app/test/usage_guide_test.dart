@@ -9,12 +9,12 @@ import 'package:pathguide/ui/usage_guide.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  const newChineseSafety = '基本辨識只提示物件名稱，沒有辨識結果不代表前方安全；不提供扶手電梯方向或避障指令。';
+  const newChineseSafety = '基本辨識提示物件名稱及可確認的畫面方位，沒有辨識結果不代表前方安全；不提供扶手電梯方向或避障指令。';
   const newChineseRange = '站定後才開始';
   const newChineseUnknown = '缺乏可靠深度時顯示「距離未知」，不可用作避障。';
   const newEnglishSafety =
-      'Basic recognition names objects; it does not determine escalator direction or provide obstacle avoidance.';
-  const newEnglishRange = 'stand still before starting.';
+      'Basic recognition names objects and gives positions in the frame when available. It does not determine escalator direction or provide obstacle avoidance.';
+  const newEnglishRange = 'Stand still before starting.';
   const newEnglishUnknown =
       'Without reliable depth, the result is Range unknown.';
   const staleChinese = '沒有辨識結果不代表前方安全；本版不提供距離、扶手電梯方向或避障指令。';
@@ -69,6 +69,15 @@ void main() {
     expect(text, contains(newChineseRange));
     expect(text, contains('設定 → 開發測試'));
     expect(text, contains(newChineseUnknown));
+    expect(text, contains('語音取景拍攝'));
+    expect(text, contains('未必影齊全頁'));
+    expect(text, contains('可讀原文同找字詞'));
+    expect(text, contains('暫停導航並求助'));
+    expect(text, contains('預選室內路線'));
+    expect(text, contains('自行開啟「室內導航」'));
+    expect(text, contains('原地繼續'));
+    expect(text, contains('繼續錄草稿'));
+    expect(text, isNot(contains('我的路線')));
     expect(text, isNot(contains(staleChinese)));
     expect(text, contains(closeLabel(AppLanguage.chinese)));
   });
@@ -83,6 +92,15 @@ void main() {
     expect(text, contains(newEnglishRange));
     expect(text, contains('Settings → Developer testing'));
     expect(text, contains(newEnglishUnknown));
+    expect(text, contains('Guided capture'));
+    expect(text, contains('may not include the whole page'));
+    expect(text, contains('read the original text or find words'));
+    expect(text, contains('Pause guidance and get help'));
+    expect(text, contains('Check entrance or finish'));
+    expect(text, contains('open Indoor navigation yourself'));
+    expect(text, contains('Resume in place'));
+    expect(text, contains('Continue as draft'));
+    expect(text, isNot(contains('open My routes')));
     expect(text, isNot(contains(staleEnglish)));
     expect(text, isNot(contains(newChineseSafety)));
     expect(text, isNot(contains('測距試驗')));

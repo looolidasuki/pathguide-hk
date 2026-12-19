@@ -11,10 +11,14 @@ class VisionFrame {
     required this.frameWidth,
     required this.frameHeight,
     this.sceneSignal,
+    this.observedAtMs,
   });
 
   final List<Detection> detections;
   final LiveSceneSignal? sceneSignal;
+
+  /// Native camera callback time, before inference. Older sources omit it.
+  final int? observedAtMs;
 
   /// 单帧推理耗时（毫秒）。**不含**取帧与格式转换。
   final double inferenceMs;
@@ -25,6 +29,23 @@ class VisionFrame {
   /// 「框整体偏移」的第一嫌疑。
   final int frameWidth;
   final int frameHeight;
+}
+
+/// Share the three-second validity budget across inference, delivery and UI.
+/// Delayed frames must not restart the expiry timer or replace newer results.
+class FrameFreshness {
+  static const lifetime = Duration(seconds: 3);
+  int? _last;
+
+  Duration? accept(VisionFrame frame, DateTime now) {
+    final observed = frame.observedAtMs;
+    if (observed == null) return _last == null ? lifetime : null;
+    final age = now.millisecondsSinceEpoch - observed;
+    if (age < 0 || age >= lifetime.inMilliseconds) return null;
+    if (_last != null && observed <= _last!) return null;
+    _last = observed;
+    return lifetime - Duration(milliseconds: age);
+  }
 }
 
 /// 一次初始化尝试的结果。

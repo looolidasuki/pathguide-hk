@@ -19,29 +19,30 @@ import 'menu_document.dart';
         return vertical == 0 ? a.left.compareTo(b.left) : vertical;
       });
     double? split;
+    findSplit:
     for (final a in rows) {
+      final edge = a.left + a.width;
       for (final b in rows) {
-        if (a.left + a.width + .04 < b.left &&
+        if (edge + .04 < b.left &&
             a.top < b.top + b.height &&
             b.top < a.top + a.height) {
-          split = (a.left + a.width + b.left) / 2;
-          break;
+          split = (edge + b.left) / 2;
+          break findSplit;
         }
       }
-      if (split != null) break;
     }
-    if (split == null) {
-      lines.addAll(rows);
-    } else {
+    if (split case final boundary?) {
       uncertain = true;
-      final boundary = split;
-      lines.addAll(rows.where((line) => line.left + line.width <= boundary));
-      lines.addAll(rows.where((line) => line.left >= boundary));
-      lines.addAll(
-        rows.where(
-          (line) => line.left < boundary && line.left + line.width > boundary,
-        ),
-      );
+      lines
+        ..addAll(rows.where((line) => line.left + line.width <= boundary))
+        ..addAll(rows.where((line) => line.left >= boundary))
+        ..addAll(
+          rows.where(
+            (line) => line.left < boundary && line.left + line.width > boundary,
+          ),
+        );
+    } else {
+      lines.addAll(rows);
     }
   }
   return (lines: lines, uncertainOrder: uncertain);
@@ -59,37 +60,31 @@ final _nextHeading = RegExp(
 /// Extract only a labelled passage in one reliable reading order.
 String? labelDirections(List<MenuLine> lines, {required bool uncertainOrder}) {
   if (uncertainOrder) return null;
-  final starts =
-      [
-        for (var i = 0; i < lines.length; i++)
-          if (_directionsHeading.hasMatch(lines[i].text)) i,
-      ]..sort((a, b) {
-        final aChinese = RegExp(r'[用使]').hasMatch(lines[a].text[0]);
-        final bChinese = RegExp(r'[用使]').hasMatch(lines[b].text[0]);
-        return aChinese == bChinese ? a.compareTo(b) : (aChinese ? -1 : 1);
-      });
-  for (final start in starts) {
+  String? fallback;
+  for (var start = 0; start < lines.length; start++) {
     final first = lines[start];
-    if (first.confidence < .5) continue;
-    final parts = <String>[];
-    for (var i = start; i < lines.length; i++) {
-      final line = lines[i];
-      if (line.page != first.page || line.confidence < .5) break;
-      if (i > start) {
-        final previous = lines[i - 1];
-        if (_directionsHeading.hasMatch(line.text) ||
-            _nextHeading.hasMatch(line.text) ||
-            line.top - previous.top > previous.height * 2.5 ||
-            (line.left - first.left).abs() > .12) {
-          break;
-        }
+    final heading = _directionsHeading.firstMatch(first.text);
+    if (heading == null || first.confidence < .5) continue;
+    final preferChinese =
+        first.text.startsWith('用') || first.text.startsWith('使');
+    if (fallback != null && !preferChinese) continue;
+    final parts = [first.text.substring(heading.end).trim()];
+    for (var i = start + 1; i < lines.length; i++) {
+      final line = lines[i], previous = lines[i - 1];
+      if (line.page != first.page ||
+          line.confidence < .5 ||
+          _directionsHeading.hasMatch(line.text) ||
+          _nextHeading.hasMatch(line.text) ||
+          line.top - previous.top > previous.height * 2.5 ||
+          (line.left - first.left).abs() > .12) {
+        break;
       }
-      final text = i == start
-          ? line.text.replaceFirst(_directionsHeading, '').trim()
-          : line.text.trim();
-      if (text.isNotEmpty) parts.add(text);
+      parts.add(line.text.trim());
     }
-    if (parts.isNotEmpty) return parts.join(' ');
+    final passage = parts.where((text) => text.isNotEmpty).join(' ');
+    if (passage.isEmpty) continue;
+    if (preferChinese) return passage;
+    fallback = passage;
   }
-  return null;
+  return fallback;
 }

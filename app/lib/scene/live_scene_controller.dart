@@ -127,22 +127,48 @@ class LiveSceneController extends ChangeNotifier {
 
   bool get _knownExhausted => _knownStopReason != null;
 
-  int noticeSequence = 0;
+  // The switch records the user's intent even when cloud work is blocked.
+  // A wait notice remains active across retries until a valid response.
+  bool get objectFallback => automatic && (restricted || notice != null);
+
+  // An invalidated request can still be busy after the user turns off the
+  // switch. It cannot speak and must not silence local detections.
+  bool get allowsObjectSpeech => !speaking && (!automatic || objectFallback);
+
+  Timer? _objectWait;
+
+  // Bound the quiet period, not the cloud request. Only describe() may take
+  // a photo. Never restart the deadline while waiting for the first result.
+  void _waitForDescription() {
+    if (!automatic || objectFallback) return;
+    _objectWait ??= Timer(const Duration(seconds: 5), () {
+      _objectWait = null;
+      if (_disposed || !automatic || objectFallback) return;
+      _setNotice('slow', '場景描述仍在等候。');
+      _notify();
+    });
+  }
+
+  void _cancelObjectWait() {
+    _objectWait?.cancel();
+    _objectWait = null;
+  }
+
   String? notice, _noticeKey;
   void _setNotice(String key, String message) {
     if (!automatic || _noticeKey == key || restricted && key != 'restricted') {
       return;
     }
+    _cancelObjectWait();
     _noticeKey = key;
     notice = message;
-    noticeSequence++;
     _record('狀態提示：$key');
   }
 
   void _clearNotice() {
+    _cancelObjectWait();
     notice = null;
     _noticeKey = null;
-    noticeSequence++;
   }
 
   int _job = 0, _unsentFailures = 0, _rejectedReplies = 0;
@@ -150,17 +176,16 @@ class LiveSceneController extends ChangeNotifier {
   List<SceneObservation> _previousObservations = const [];
   LiveSceneSignal? _deliveredEvidence;
   String? spokenRequestId;
-  SceneModeState get modeState => restricted
-      ? SceneModeState.restricted
-      : busy
-      ? SceneModeState.analysing
-      : speaking
-      ? SceneModeState.speaking
-      : automatic
-      ? (!stable || failure.isNotEmpty
-            ? SceneModeState.waiting
-            : SceneModeState.observing)
-      : SceneModeState.off;
+  SceneModeState get modeState {
+    if (restricted) return SceneModeState.restricted;
+    if (busy) return SceneModeState.analysing;
+    if (speaking) return SceneModeState.speaking;
+    if (!automatic) return SceneModeState.off;
+    return !stable || failure.isNotEmpty
+        ? SceneModeState.waiting
+        : SceneModeState.observing;
+  }
+
   bool _newDirection = false;
   void _withdrawDescription(String reason) {
     _speechExpiry?.cancel();
@@ -212,6 +237,10 @@ class LiveSceneController extends ChangeNotifier {
       SceneSpeechEvent.navigationBlocked => '未播：導航語音優先',
       SceneSpeechEvent.failed => '輸出路由失敗',
     };
+    if (event == SceneSpeechEvent.priorityTimeout ||
+        event == SceneSpeechEvent.failed) {
+      _setNotice('voice', '場景旁述未能播放。');
+    }
     _record('播音：$speechStatus');
     _notify();
   }
@@ -300,6 +329,7 @@ class LiveSceneController extends ChangeNotifier {
         ].join('\n\n');
   String get _currentDiagnostics => [
     '模式：${automatic ? '自動開啟' : '自動關閉'}；相機來源：${available ? '可用' : '未準備'}',
+    if (objectFallback && notice != null) '場景提示：$notice',
     '階段：$phase；模式狀態：${modeState.name}；後端結果：$backendStatus',
     '播音所屬請求：${spokenRequestId ?? '無'}；脈絡觀察項目：${_previousObservations.length}',
     '有效描述字數：${text?.length ?? 0}；播音：$speechStatus',
@@ -356,22 +386,21 @@ class LiveSceneController extends ChangeNotifier {
   void setAvailable(bool value, {bool preserveMode = false}) {
     if (_disposed) return;
     available = value;
-    if (value) preparationCode = null;
-    if (!value) {
+    if (value) {
+      preparationCode = null;
+    } else {
       if (!preserveMode) automatic = false;
       _latest = _stable = _baseline = null;
       if (!preserveMode) _clearContext();
       _stableSince = _received = null;
       _freshness?.cancel();
       invalidate(reason: '辨識暫停／來源停止');
-      status = restricted
-          ? sceneStopMessage(stopReason ?? _knownStopReason, serverLimits)
-          : '場景分析已暫停；繼續辨識後可手動啟動。';
-    } else {
-      status = restricted
-          ? sceneStopMessage(stopReason ?? _knownStopReason, serverLimits)
-          : '保持手機穩定，準備場景分析。';
     }
+    status = restricted
+        ? sceneStopMessage(stopReason ?? _knownStopReason, serverLimits)
+        : value
+        ? '保持手機穩定，準備場景分析。'
+        : '場景分析已暫停；繼續辨識後可手動啟動。';
     _notify();
   }
 
@@ -405,6 +434,7 @@ class LiveSceneController extends ChangeNotifier {
     if (automatic) {
       _baseline = null;
       _clearContext();
+      _waitForDescription();
     }
     status = restricted
         ? sceneStopMessage(stopReason ?? _knownStopReason, serverLimits)
@@ -445,31 +475,29 @@ class LiveSceneController extends ChangeNotifier {
     _notify();
   }
 
+  void _invalidateSignal(String reason, String message) {
+    _stable = null;
+    _stableSince = null;
+    if (_speechProbe || (failure.isNotEmpty && !busy && text == null)) {
+      _notify();
+      return;
+    }
+    invalidate(reason: reason);
+    if (!restricted) status = message;
+    _setNotice('source-wait', '場景暫時未能更新，等候有效畫面。');
+    _notify();
+  }
+
   void observe(LiveSceneSignal? signal, {String? sourceIssue}) {
     if (_disposed || !available) return;
     if (signal == null ||
         (_latest != null && signal.sequence <= _latest!.sequence)) {
-      _stable = null;
-      _stableSince = null;
-      if (_speechProbe) {
-        _notify();
-        return;
-      }
-      if (failure.isNotEmpty && !busy && text == null) {
-        _notify();
-        return;
-      }
-      invalidate(reason: sourceIssue ?? '畫面／轉向訊號無效');
-      _setNotice('source-wait', '場景暫時未能更新，等候有效畫面。');
-      if (!restricted) {
-        status = switch (sourceIssue) {
-          'waiting-motion' => '正在等候手機轉向感測資料，未有取相或雲端請求。',
-          'motion-stale' => '手機轉向資料已過期，等候新資料後再分析。',
-          'motion-unavailable' => '手機暫未提供轉向感測，未有取相或雲端請求。',
-          _ => '未取得可靠的新畫面或轉向資訊，場景分析暫停。',
-        };
-      }
-      _notify();
+      _invalidateSignal(sourceIssue ?? '畫面／轉向訊號無效', switch (sourceIssue) {
+        'waiting-motion' => '正在等候手機轉向感測資料，未有取相或雲端請求。',
+        'motion-stale' => '手機轉向資料已過期，等候新資料後再分析。',
+        'motion-unavailable' => '手機暫未提供轉向感測，未有取相或雲端請求。',
+        _ => '未取得可靠的新畫面或轉向資訊，場景分析暫停。',
+      });
       return;
     }
     final now = _clock();
@@ -478,20 +506,7 @@ class LiveSceneController extends ChangeNotifier {
     _freshness?.cancel();
     _freshness = Timer(const Duration(seconds: 1), () {
       if (_disposed) return;
-      _stable = null;
-      _stableSince = null;
-      if (_speechProbe) {
-        _notify();
-        return;
-      }
-      if (failure.isNotEmpty && !busy && text == null) {
-        _notify();
-        return;
-      }
-      invalidate(reason: '畫面超過一秒未更新');
-      if (!restricted) status = '畫面已過期，場景描述已作廢。';
-      _setNotice('source-wait', '場景暫時未能更新，等候有效畫面。');
-      _notify();
+      _invalidateSignal('畫面超過一秒未更新', '畫面已過期，場景描述已作廢。');
     });
     // Hand tremor does not invalidate content. Fast panning or accumulated
     // scene/attitude change still fences old replies immediately.
@@ -508,6 +523,7 @@ class LiveSceneController extends ChangeNotifier {
     if (evidenceChanged ||
         (fastTurn && _evidence != null && _evidence!.angle(signal) > 12)) {
       _newDirection = true;
+      _waitForDescription();
       invalidate(
         reason: fastTurn ? '快速轉向' : '相對取相畫面／姿態明顯改變',
         details:
@@ -518,6 +534,7 @@ class LiveSceneController extends ChangeNotifier {
         text != null &&
         _deliveredEvidence!.angle(signal) >= 29.5) {
       _newDirection = true;
+      _waitForDescription();
       _withdrawDescription('方向已改變');
     }
     if (moving || drift || _stable == null || _stableSince == null) {
@@ -548,6 +565,7 @@ class LiveSceneController extends ChangeNotifier {
   Future<void> describe({bool manual = true}) async {
     if (!(manual ? canRequest : canDescribe) || (!manual && !automatic)) return;
     _archive();
+    _waitForDescription();
     final job = ++_job;
     final mode = _previousFullText == null ? 'overview' : 'update';
     _lastLocalAttempt = _clock();
@@ -693,9 +711,7 @@ class LiveSceneController extends ChangeNotifier {
               _deliveredEvidence!.angle(_latest!) >= 29.5;
       final duplicate = reply.mode == null
           ? _previousFullText == full
-          : facts.difference(previousFacts).isEmpty &&
-                previousFacts.difference(facts).isEmpty &&
-                !newDirection;
+          : !newDirection && setEquals(facts, previousFacts);
       if (!manual && mode == 'update' && duplicate) {
         phase = '持續觀察';
         status = '未有值得補充的新重點，略過重複播音。';
@@ -708,9 +724,7 @@ class LiveSceneController extends ChangeNotifier {
       _previousObservations = reply.observations;
       _deliveredEvidence = _latest;
       final newText = reply.mode == null && !manual && previousFullText != null
-          ? RegExp(r'[^。！？]+[。！？]')
-                .allMatches(full)
-                .map((m) => m[0]!)
+          ? _sentences(full)
                 .where((sentence) => !previousFullText.contains(sentence))
                 .join()
           : full;
@@ -744,6 +758,7 @@ class LiveSceneController extends ChangeNotifier {
       } catch (_) {
         if (current() && spokenRequestId == id) {
           failure = 'speech-unavailable';
+          _setNotice('voice', '場景旁述未能播放。');
           speechStatus = '未能啟動廣東話播音';
           _record('廣東話播音未能開始');
           status = '廣東話播音未能開始，可閱讀場景文字。';
@@ -818,6 +833,7 @@ class LiveSceneController extends ChangeNotifier {
     _archive();
     invalidate();
     _disposed = true;
+    _cancelObjectWait();
     _freshness?.cancel();
     _expiry?.cancel();
     _speechExpiry?.cancel();
@@ -825,11 +841,12 @@ class LiveSceneController extends ChangeNotifier {
   }
 }
 
+Iterable<String> _sentences(String text) =>
+    RegExp(r'[^。！？]+[。！？]').allMatches(text).map((m) => m[0]!);
+
 String _summarySentences(String text, int count) {
-  final sentences = RegExp(r'[^。！？]+[。！？]').allMatches(text);
-  return sentences.isEmpty
-      ? text
-      : sentences.take(count).map((m) => m[0]!).join();
+  final sentences = _sentences(text);
+  return sentences.isEmpty ? text : sentences.take(count).join();
 }
 
 String _details(String text, List<SceneObservation> observations) {

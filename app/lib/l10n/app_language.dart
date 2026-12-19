@@ -2,23 +2,25 @@ import 'package:flutter/material.dart';
 
 import '../settings/app_settings.dart';
 import '../vision/labels.dart';
+import '../vision/frame_region.dart';
 import 'english.dart';
 
 String appText(String text, AppLanguage language) {
   if (language == AppLanguage.chinese) return text;
   final exact = english[text];
   if (exact != null) return exact;
-  for (final label in kLabels) {
-    if (text == label.nameZh) return label.nameEn.replaceAll('_', ' ');
-  }
-  if (text.contains('、')) {
-    final labels = text.split('、');
-    if (labels.every(
-      (value) => kLabels.any((label) => label.nameZh == value),
-    )) {
-      return labels.map((value) => appText(value, language)).join(', ');
+  final translated = <String>[];
+  for (final part in text.split('、')) {
+    final region = FrameRegion.values.firstWhere((r) => part.startsWith(r.zh));
+    final name = part.substring(region.zh.length);
+    final label = kLabels.where((l) => l.nameZh == name).firstOrNull;
+    if (label == null) {
+      translated.clear();
+      break;
     }
+    translated.add(region.en + label.nameEn.replaceAll('_', ' '));
   }
+  if (translated.isNotEmpty) return translated.join(', ');
   for (final entry in englishTemplates.entries) {
     final parts = entry.key.split('{}');
     final pattern = '^${parts.map(RegExp.escape).join('(.*?)')}\$';

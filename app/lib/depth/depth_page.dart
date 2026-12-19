@@ -3,9 +3,9 @@ import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 
+import '../ui/screen_reader.dart';
 import '../settings/app_settings.dart';
 import '../l10n/app_language.dart';
 import '../vision/labels.dart';
@@ -52,6 +52,7 @@ class _DepthPageState extends State<DepthPage> with WidgetsBindingObserver {
   int _speechGeneration = 0;
   String? _speechError;
   String? _speechKey;
+  List<DepthObject> _readingOrder = const [];
   bool get _english => widget.settings.language == AppLanguage.english;
   String _t(String zh, String en) => _english ? en : zh;
 
@@ -64,6 +65,7 @@ class _DepthPageState extends State<DepthPage> with WidgetsBindingObserver {
 
   void _changed() {
     if (!mounted) return;
+    _readingOrder = depthReadingOrder(_session.objects);
     if (_reading && _speechKey != _readKey) {
       unawaited(_stopSpeech());
     }
@@ -109,7 +111,19 @@ class _DepthPageState extends State<DepthPage> with WidgetsBindingObserver {
     }
   }
 
-  String get _status => depthStatusText(_session.status, english: _english);
+  String get _nearCue => _t('近距離表面', 'Near surface');
+  String get _status {
+    if (_readingOrder.isNotEmpty && _readingOrder.first.nearSurface) {
+      final first = _readingOrder.first;
+      final where = '${_location(first.box.center.dx)}，${_name(first.classId)}';
+      return _t(
+        '$_nearCue，$where，框內表面估計喺一米內。請站定，可按朗讀。',
+        '$_nearCue. $where. Estimated within one metre. Stand still and press Read for details.',
+      );
+    }
+    return depthStatusText(_session.status, english: _english);
+  }
+
   String get _distance => _session.rangeM == null
       ? _t('距離未知', 'Range unknown')
       : '${_t('約 ', 'About ')}${_session.rangeM!.toStringAsFixed(1)} ${_t('米', 'm')}';
@@ -119,14 +133,7 @@ class _DepthPageState extends State<DepthPage> with WidgetsBindingObserver {
   String get _readKey => !_hasResult
       ? _status
       : _objects
-      ? (_session.objects
-                .map(
-                  (e) =>
-                      '${e.trackId}/${e.classId}/${e.rangeM != null}/${e.reason}',
-                )
-                .toList()
-              ..sort())
-            .join(',')
+      ? '${_readingOrder.take(3).map((e) => e.trackId).join(',')}/$_summary'
       : '${_session.rangeM != null}';
   String _name(int id) =>
       appText(labelOf(id)!.nameZh, widget.settings.language);
@@ -138,10 +145,11 @@ class _DepthPageState extends State<DepthPage> with WidgetsBindingObserver {
   String get _summary => !_hasResult
       ? _status
       : _objects
-      ? _session.objects
+      ? _readingOrder
             .take(3)
             .map(
               (object) =>
+                  '${object.nearSurface ? '$_nearCue，' : ''}'
                   '${_location(object.box.center.dx)}，${_name(object.classId)}，'
                   '${object.rangeM == null ? '${_t('距離未知', 'Range unknown')}。${depthObjectGuidance(object.reason, english: _english)}' : '${_t('框內表面約 ', 'Surface inside box about ')}${object.rangeM!.toStringAsFixed(1)} ${_t('米', 'm')}'}',
             )
@@ -175,11 +183,7 @@ class _DepthPageState extends State<DepthPage> with WidgetsBindingObserver {
       // Read the latest value only after asynchronous voice initialization.
       final message = _summary;
       if (MediaQuery.accessibleNavigationOf(context)) {
-        await SemanticsService.sendAnnouncement(
-          View.of(context),
-          message,
-          Directionality.of(context),
-        );
+        await context.announceToScreenReader(message);
       } else {
         await speaker.speak(message);
       }
@@ -432,8 +436,8 @@ class _DepthPageState extends State<DepthPage> with WidgetsBindingObserver {
                     ),
                   Text(
                     _t(
-                      '距離是框內可信表面的估算，不是整個物件最近邊緣，也不是可通行或碰撞判斷。朗讀最多讀出目前三個物件。',
-                      'Range estimates a reliable surface inside a box, not the nearest object edge, clear space or collision risk. Reading covers up to three current objects.',
+                      '距離是框內可信表面的估算，不是整個物件最近邊緣，也不是可通行或碰撞判斷。優先朗讀估計一米內的表面，最多讀三個物件。',
+                      'Range estimates a reliable surface inside a box, not the nearest object edge, clear space or collision risk. Read covers up to three objects, prioritizing surfaces estimated within one metre.',
                     ),
                   ),
                   ExpansionTile(

@@ -1,17 +1,17 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:crypto/crypto.dart';
-import 'package:pathguide/route_memory/encrypted_route_store.dart';
-import 'package:pathguide/route_memory/recorded_route_controller.dart';
 import 'package:pathguide/route_memory/cross_floor_contract.dart';
-import 'package:pathguide/route_memory/route_localizer.dart';
+import 'package:pathguide/route_memory/encrypted_route_store.dart';
 import 'package:pathguide/route_memory/route_learning_store.dart';
-import 'package:pathguide/route_memory/route_package.dart';
+import 'package:pathguide/route_memory/route_localizer.dart';
 import 'package:pathguide/route_memory/route_observation_source.dart';
+import 'package:pathguide/route_memory/route_package.dart';
 
+import 'legacy/recorded_route_controller.dart';
 import 'route_camera_fixture.dart';
 import 'support/route_audio_fixture.dart';
 
@@ -37,7 +37,7 @@ void main() {
   var ordinal = 0, match = 0;
   var ambiguous = false;
   List<String> observedText = [];
-  Completer<void>? analysisGate;
+  Completer<void>? analysisGate, analysisStarted;
   const channel = MethodChannel('hk.pathguide/route_landmark');
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -357,7 +357,7 @@ void main() {
     match = 0;
     ambiguous = false;
     observedText = [];
-    analysisGate = null;
+    analysisGate = analysisStarted = null;
     learningCheckpoint = null;
     learningVault = Vault();
     learningOpens = 0;
@@ -374,6 +374,8 @@ void main() {
           ],
         };
       }
+      analysisStarted?.complete();
+      analysisStarted = null;
       await analysisGate?.future;
       final f = Uint8List.fromList([++ordinal]);
       return {
@@ -965,13 +967,36 @@ void main() {
       expect(c.replayDirection, isNull);
     },
   );
+  test('late analysis cannot unlock a newer capture after pause', () async {
+    await c.startRecording('Restart');
+    final oldGate = analysisGate = Completer<void>();
+    final started = analysisStarted = Completer<void>();
+    final oldMark = c.mark('door', 'Old');
+    await started.future;
+    await c.pause();
+    await c.resume();
+
+    final newGate = analysisGate = Completer<void>();
+    final restarted = analysisStarted = Completer<void>();
+    final newMark = c.mark('stairs', 'New');
+    await restarted.future;
+    oldGate.complete();
+    expect(await oldMark, isFalse);
+    expect(c.busy, isTrue);
+    expect(c.nodes, isEmpty);
+    newGate.complete();
+    expect(await newMark, isTrue);
+    expect(c.busy, isFalse);
+    expect(c.nodes.single.markType, 'stairs');
+  });
   test(
     'background during analysis rejects late capture and does not restart',
     () async {
       await c.startRecording('late');
       analysisGate = Completer<void>();
+      final started = analysisStarted = Completer<void>();
       final pending = c.recordLandmark('Entrance', 'G', confirmed: true);
-      await Future<void>.delayed(const Duration(milliseconds: 50));
+      await started.future;
       c.setForeground(false);
       analysisGate!.complete();
       await pending;

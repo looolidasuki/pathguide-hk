@@ -1,0 +1,23 @@
+{
+  "dateHongKong": "2026-12-14",
+  "baseCommit": "0a852ea8e35f4ccb50784a1f2b2530b00e7fb2e1",
+  "summary": "整合 128 位隨機識別碼及移除沒有引用的圖示套件。",
+  "netProductionLinesRemoved": 11,
+  "netTestLinesAdded": 8,
+  "regressions": [
+    "識別碼維持格式及獨立產生，相片重試沿用同一識別碼。"
+  ],
+  "checks": {
+    "scopedTestsBefore": 108,
+    "scopedTestsAfter": 108,
+    "flutterAnalyzeTrackedDartFiles": 207,
+    "flutterTestsWithSceneDescriptionEnabled": 758,
+    "iOSSimulatorBuild": "passed",
+    "offlineLockfileRemoved": [
+      "cupertino_icons 1.0.9"
+    ]
+  },
+  "limitations": [
+    "未在 iPhone 上驗收或上傳私人相片。"
+  ]
+}

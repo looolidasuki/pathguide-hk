@@ -1,12 +1,12 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:pathguide/route_memory/route_observation_source.dart';
+import 'package:pathguide/scene/scene_backend.dart';
+import 'package:pathguide/settings/app_settings.dart';
+import 'package:pathguide/tts/flutter_tts_speaker.dart';
+import 'package:pathguide/tts/speech_coordinator.dart';
 
-import '../route_memory/route_observation_source.dart';
-import '../settings/app_settings.dart';
-import '../tts/flutter_tts_speaker.dart';
-import '../tts/speech_coordinator.dart';
-import 'scene_backend.dart';
 import 'scene_controller.dart';
 
 class ScenePage extends StatefulWidget {

@@ -189,89 +189,78 @@ class RouteLocalizer extends ChangeNotifier {
     }
     _acceptedSequence = ticket.sequence;
     _clear();
-    if (!_fresh) {
-      _result = RouteMatchState.stale;
-      notifyListeners();
-      return;
-    }
+    _result = _match(distances, feature, preprocess, ocr);
+    notifyListeners();
+  }
+
+  RouteMatchState _match(
+    List<RouteViewDistance> distances,
+    String feature,
+    String preprocess,
+    List<String> ocr,
+  ) {
+    if (!_fresh) return RouteMatchState.stale;
     if (feature != featureRevision || preprocess != preprocessRevision) {
-      _result = RouteMatchState.incompatible;
-      notifyListeners();
-      return;
+      return RouteMatchState.incompatible;
     }
     if (ocr.length > 32 || ocr.any((text) => text.length > 120)) {
-      notifyListeners();
-      return;
+      return RouteMatchState.unknown;
     }
-    final expected = {
+    final remainingViews = {
       for (final n in landmarks)
         for (final v in n.viewIds) '${n.nodeId}/$v',
     };
-    final seen = <String>{}, best = <String, double>{};
+    final best = <String, double>{};
     for (final d in distances) {
       final key = '${d.nodeId}/${d.viewId}';
-      if (!expected.contains(key) ||
-          !seen.add(key) ||
+      // Each recorded view must appear exactly once.
+      if (!remainingViews.remove(key) ||
           !d.distance.isFinite ||
           d.distance < 0) {
-        notifyListeners();
-        return;
+        return RouteMatchState.unknown;
       }
       final old = best[d.nodeId];
       if (old == null || d.distance < old) best[d.nodeId] = d.distance;
     }
     // A missing rival view cannot manufacture a uniquely matching candidate.
-    if (seen.length != expected.length) {
-      notifyListeners();
-      return;
-    }
+    if (remainingViews.isNotEmpty) return RouteMatchState.unknown;
     final ranked = best.entries.toList()
       ..sort((a, b) => a.value.compareTo(b.value));
     if (ranked.isEmpty || ranked.first.value > maxDistance) {
-      notifyListeners();
-      return;
+      return RouteMatchState.unknown;
     }
     if (ranked.length > 1 && ranked[1].value - ranked.first.value < minGap) {
-      _result = RouteMatchState.ambiguous;
-      notifyListeners();
-      return;
+      return RouteMatchState.ambiguous;
     }
     final node = landmarks.firstWhere((n) => n.nodeId == ranked.first.key);
+    final separators = RegExp(r'[\s/]');
     String normalize(String s) =>
-        s.trim().toUpperCase().replaceAll(RegExp(r'[\s/]'), '');
+        s.trim().toUpperCase().replaceAll(separators, '');
+    final tokens = ocr.map(normalize).toSet();
     final hints = {
       for (final n in landmarks)
-        if (ocr.any((text) => normalize(text) == normalize(n.floor.label)))
+        if (tokens.isNotEmpty && tokens.contains(normalize(n.floor.label)))
           n.floor,
     };
     final floorToken = RegExp(
       r'^(?:[BL]?\d{1,2}F|G|GF|UG|LG|M|[0-9一二三四五六七八九十百零]{1,5}樓)$',
     );
-    final unfamiliarFloor = ocr
-        .map(normalize)
-        .any(
-          (text) =>
-              floorToken.hasMatch(text) &&
-              !landmarks.any((n) => normalize(n.floor.label) == text),
-        );
-    if (unfamiliarFloor) {
-      _result = RouteMatchState.ambiguous;
-      notifyListeners();
-      return;
-    }
-    if (hints.isNotEmpty &&
-        (hints.length != 1 || !hints.contains(node.floor))) {
-      _result = RouteMatchState.ambiguous;
-      notifyListeners();
-      return;
+    final unfamiliarFloor = tokens.any(
+      (text) =>
+          floorToken.hasMatch(text) &&
+          !landmarks.any((n) => normalize(n.floor.label) == text),
+    );
+    if (unfamiliarFloor ||
+        (hints.isNotEmpty &&
+            (hints.length != 1 || !hints.contains(node.floor)))) {
+      return RouteMatchState.ambiguous;
     }
     _candidate = node;
-    _result = _expected != null && node.floor != _expected
+    return _expected != null && node.floor != _expected
         ? RouteMatchState.wrongFloor
         : _expectedExit != null && node.nodeId != _expectedExit
         ? RouteMatchState.wrongNode
         : RouteMatchState.candidate;
-    notifyListeners();
   }
 
   bool confirmFloor(FloorRef floor) {

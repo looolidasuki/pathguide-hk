@@ -1,0 +1,17 @@
+{
+  "dateHongKong": "2026-12-12",
+  "sourceBaseline": "30f3a73",
+  "verification": {
+    "flutter analyze --no-pub": "passed",
+    "flutter test --no-pub --dart-define=SCENE_DESCRIPTION_ENABLED=true --reporter expanded": {"passed": 685, "skipped": 0},
+    "flutter build ios --simulator --no-pub": "passed with flutter_tts Swift Package Manager compatibility warning"
+  },
+  "syntheticCoverage": [
+    "Repeat an announced turn with updated distance and suppress the near turn on weak accuracy.",
+    "Expire nearby after 30 seconds, reject a distant fix, require two fresh fixes and withdraw nearby on stream closure.",
+    "Expire silent recognition, announce stale results and accept a fresh frame.",
+    "Suppress mall start while motion permission is denied and recheck the anchor after authorization.",
+    "Separate same-class detections across frame thirds, accept a newly seen center after two seconds and omit uncertain regions."
+  ],
+  "pending": ["iPhone installation", "VoiceOver and Screen Curtain", "supervised field checks of orientation, location, step samples and speech timing"]
+}

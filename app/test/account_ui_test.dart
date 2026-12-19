@@ -79,10 +79,9 @@ void main() {
       ),
     );
     await settle(tester);
-    await tester.scrollUntilVisible(find.text('設定與使用教學'), 150);
-    await tester.ensureVisible(find.widgetWithText(OutlinedButton, '設定與使用教學'));
+    await tester.ensureVisible(find.byTooltip('設定與使用教學'));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(OutlinedButton, '設定與使用教學'));
+    await tester.tap(find.byTooltip('設定與使用教學'));
     await settle(tester);
     await tester.scrollUntilVisible(
       find.byKey(const ValueKey('manage-account')),

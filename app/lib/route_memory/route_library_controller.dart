@@ -1,8 +1,7 @@
-import 'dart:math';
-
 import 'package:flutter/foundation.dart';
 
 import 'route_package.dart';
+import 'route_token.dart';
 
 /// Narrow UI boundary. Native storage/crypto and fixture construction stay Sol-owned.
 abstract interface class RouteLibraryBackend {
@@ -53,11 +52,7 @@ class RouteLibraryController extends ChangeNotifier {
       }
       return Future.value();
     }
-    final rng = Random.secure();
-    final id = List.generate(
-      16,
-      (_) => rng.nextInt(256).toRadixString(16).padLeft(2, '0'),
-    ).join();
+    final id = newRouteToken();
     return _run(
       () => _backend.saveSample(id, name.trim(), draft, 0),
       LibraryNotice.saved,

@@ -1,0 +1,21 @@
+{
+  "dateHongKong": "2026-12-13",
+  "baseCommit": "c71110164cb56f05e2ee655e75494249f7d87b85",
+  "summary": "合併路線相機啟動及相機工作階段核對，保留取相與停止的原生協議。",
+  "netProductionLinesRemoved": 21,
+  "testLinesAdded": 56,
+  "regressions": [
+    "純拍攝不要求步行資料；步行模式才傳送啟用參數，拒絕舊工作階段或不符版本的事件",
+    "已取消的拍攝即使遲回，不能清除下一次待完成拍攝"
+  ],
+  "checks": {
+    "flutterAnalyzeChangedFiles": 4,
+    "sceneDescriptionTests": 17,
+    "cameraAndNavigationTests": 51,
+    "flutterTestsWithSceneDescriptionEnabled": 750,
+    "iOSSimulatorBuild": "passed"
+  },
+  "limitations": [
+    "未安裝 iPhone；真機相機、動作權限、步行訊號及 VoiceOver 未驗收。"
+  ]
+}

@@ -151,6 +151,10 @@ void main() {
     await photos.setEnabled(true);
     await photos.capture(source);
     final id = queue.entries.single.id;
+    final token = RegExp(r'^[0-9a-f]{32}$');
+    expect(id, matches(token));
+    expect(photos.sessionId, matches(token));
+    expect(id, isNot(photos.sessionId));
     network.wifi = false;
     await photos.uploadPending();
     expect(backend.uploaded, isEmpty);

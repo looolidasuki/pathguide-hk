@@ -563,12 +563,15 @@ final class VisionPlugin: NSObject, FlutterPlugin, FlutterStreamHandler,
   }
 
   func enqueueCameraFrame(_ pixels: CVPixelBuffer) {
-    captureQueue.async { [weak self] in self?.processCameraFrame(pixels) }
+    let observedAtMs = Int64(Date().timeIntervalSince1970 * 1000)
+    captureQueue.async { [weak self] in
+      self?.processCameraFrame(pixels, observedAtMs: observedAtMs)
+    }
   }
 
   /// Called on captureQueue. Scene sampling does not wait for an interpreter,
   /// detection, or an earlier model invocation to complete.
-  func processCameraFrame(_ pixelBuffer: CVPixelBuffer) {
+  func processCameraFrame(_ pixelBuffer: CVPixelBuffer, observedAtMs: Int64) {
     guard capturing else { return }
     if sceneObservation {
       let now = ProcessInfo.processInfo.systemUptime
@@ -606,11 +609,13 @@ final class VisionPlugin: NSObject, FlutterPlugin, FlutterStreamHandler,
       defer { self.captureQueue.async { self.recognitionPending = false } }
       guard DispatchQueue.main.sync(execute: { self.cameraGeneration == generation }) else { return }
       if let work = self.recognitionWork { work(pixelBuffer) }
-      else { self.processRecognition(pixelBuffer, generation: generation) }
+      else { self.processRecognition(pixelBuffer, generation: generation, observedAtMs: observedAtMs) }
     }
   }
 
-  private func processRecognition(_ pixelBuffer: CVPixelBuffer, generation: Int) {
+  private func processRecognition(
+    _ pixelBuffer: CVPixelBuffer, generation: Int, observedAtMs: Int64
+  ) {
     analyzedFrames += 1
     guard !busy else { skippedReason = "上一幀仍在推理"; return }
     guard let interpreter else { skippedReason = "模型未就緒"; return }
@@ -725,6 +730,7 @@ final class VisionPlugin: NSObject, FlutterPlugin, FlutterStreamHandler,
       let payload: [String: Any] = [
         "detections": detections.map(\.dictionary),
         "inferenceMs": inferenceMs,
+        "observedAtMs": observedAtMs,
         "frameWidth": prepared.rawWidth,
         "frameHeight": prepared.rawHeight,
         "analyzedFrames": analyzedFrames,

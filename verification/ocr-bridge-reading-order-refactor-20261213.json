@@ -1,0 +1,21 @@
+{
+  "dateHongKong": "2026-12-13",
+  "baseCommit": "ccc2e3c90053ff34facbe543dacaa42f6dfafc7d",
+  "summary": "共用原生請求及 OCR 文字解讀，保留欄位和用法段落規則。",
+  "netProductionLinesRemoved": 8,
+  "testLinesAdded": 79,
+  "regressions": [
+    "上一次語音或錯誤類型事件不應傳給 OCR；取消後遲到事件不應更新",
+    "左右欄、跨欄標題及頁面次序",
+    "沒有可信中文用法段落時保留首個可靠的英文用法段落"
+  ],
+  "checks": {
+    "flutterAnalyzeChangedFiles": 4,
+    "menuAndOcrTests": 57,
+    "flutterTestsWithSceneDescriptionEnabled": 748,
+    "iOSSimulatorBuild": "passed"
+  },
+  "limitations": [
+    "未安裝 iPhone；Apple 原生辨識、實際輸出聲音與 VoiceOver 仍待真機驗收。"
+  ]
+}

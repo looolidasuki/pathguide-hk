@@ -48,23 +48,10 @@ void main() {
             language == AppLanguage.chinese ? zh : en;
         Future<void> open() async {
           if (find.byKey(const ValueKey('task-home')).evaluate().isNotEmpty) {
-            await t.scrollUntilVisible(
-              find.text(tr('設定與使用教學', 'Settings and help')),
-              150,
-            );
-            await t.ensureVisible(
-              find.widgetWithText(
-                OutlinedButton,
-                tr('設定與使用教學', 'Settings and help'),
-              ),
-            );
+            final settings = find.byTooltip(tr('設定與使用教學', 'Settings and help'));
+            await t.ensureVisible(settings);
             await t.pumpAndSettle();
-            await t.tap(
-              find.widgetWithText(
-                OutlinedButton,
-                tr('設定與使用教學', 'Settings and help'),
-              ),
-            );
+            await t.tap(settings);
             await t.pumpAndSettle();
           }
           if (find

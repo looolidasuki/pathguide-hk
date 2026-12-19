@@ -1,11 +1,11 @@
 import 'dart:convert';
-import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 
+import '../secure_id.dart';
 import '../platform/app_attestation.dart';
 
 class SceneFailure implements Exception {
@@ -152,10 +152,7 @@ class SceneAccountStatus {
   final List<String> recentReports = [];
 }
 
-String sceneRequestId() => List.generate(
-  16,
-  (_) => Random.secure().nextInt(256).toRadixString(16).padLeft(2, '0'),
-).join();
+String sceneRequestId() => newSecureId();
 
 // Defense in depth; a prompt alone is not an output validation boundary.
 String validateSceneText(

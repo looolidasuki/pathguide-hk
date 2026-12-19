@@ -1,0 +1,20 @@
+{
+  "sourceBaseline": "4736681",
+  "scope": "User-confirmed iPhone transfer from outdoor destination search to a recorded same-floor mall route",
+  "checks": {
+    "flutter analyze --no-pub": "passed",
+    "flutter test --no-pub --reporter expanded test/indoor_transfer_test.dart test/navigation_phase_b_test.dart test/usage_guide_test.dart": {"passed": 12},
+    "flutter test --no-pub --dart-define=SCENE_DESCRIPTION_ENABLED=true --reporter expanded": {"passed": 690, "skipped": 0},
+    "flutter build ios --simulator --no-pub": "passed with flutter_tts Swift Package Manager compatibility warning"
+  },
+  "syntheticCoverage": [
+    "Select a local recorded route without starting guidance. Reopen for review and reject a changed map after passage closure.",
+    "Discard the plan when changing destination. Repeat the arrival hint, confirm explicitly and check GPS wake release and mocked camera disposal before the callback.",
+    "Cancel handoff and withdraw the option after a distant fix with 2x text at 320 by 568."
+  ],
+  "limitations": [
+    "No automatic correspondence between outdoor destination and indoor start. Users verify the entrance.",
+    "The shortcut applies to destination search, not saved outdoor track replay.",
+    "Physical iPhone, VoiceOver, Screen Curtain and supervised field testing pending."
+  ]
+}

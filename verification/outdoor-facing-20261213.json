@@ -1,0 +1,26 @@
+{
+  "dateHongKong": "2026-12-13",
+  "scope": "Round 9, review saved start notes and check phone orientation on demand",
+  "checks": {
+    "outdoor_route_test.dart and outdoor_route_page_test.dart": 36,
+    "xcodebuild test, RunnerTests on iPhone 17 simulator": 5
+  },
+  "integratedWorkspace": "Outdoor facing, menu prices, local feedback, recognition and mall retry tested together",
+  "integratedChecks": {
+    "flutter analyze --no-pub": "passed",
+    "flutter test --no-pub --dart-define=SCENE_DESCRIPTION_ENABLED=true --reporter expanded": {
+      "passed": 719,
+      "skipped": 0
+    },
+    "flutter build ios --simulator --no-pub --dart-define=SCENE_DESCRIPTION_ENABLED=true": "passed with flutter_tts Swift Package Manager compatibility warning"
+  },
+  "syntheticCoverage": [
+    "Start text and audio are available before GPS or camera access. Later marks are excluded.",
+    "Reject uncertain tracks and inaccurate or expired fixes. A bearing alone never advances the replay.",
+    "Synthetic rear-camera orientations and guards for missing sessions and revoked accuracy."
+  ],
+  "limitations": [
+    "No physical device installation, human VoiceOver or field acceptance.",
+    "Phone orientation is not the body direction or proof of a clear path. Verify mounting, magnetic interference, timing and thresholds with supervision."
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "dateHongKong": "2026-12-13",
+  "scope": "Identify the camera start action and announce recognition failures",
+  "checks": {
+    "combined ios_demo, task_entry, usage_guide, mall_navigation and mall_page tests": 70
+  },
+  "integratedWorkspace": "Outdoor facing, menu prices, local feedback, recognition and mall retry tested together",
+  "integratedChecks": {
+    "flutter analyze --no-pub": "passed",
+    "flutter test --no-pub --dart-define=SCENE_DESCRIPTION_ENABLED=true --reporter expanded": {
+      "passed": 719,
+      "skipped": 0
+    },
+    "flutter build ios --simulator --no-pub --dart-define=SCENE_DESCRIPTION_ENABLED=true": "passed with flutter_tts Swift Package Manager compatibility warning"
+  },
+  "syntheticCoverage": [
+    "Back on the first-use dialog does not start the camera.",
+    "Mock screen reader receives one notice per denial or stream failure without duplicate app speech."
+  ],
+  "limitations": [
+    "No physical device installation, human VoiceOver or field acceptance.",
+    "Verify real camera permissions, audio interruption and recovery with a screen reader."
+  ]
+}

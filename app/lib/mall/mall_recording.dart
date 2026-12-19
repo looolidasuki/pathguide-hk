@@ -1,4 +1,3 @@
-import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
@@ -6,6 +5,7 @@ import 'package:crypto/crypto.dart';
 import '../route_memory/route_landmark_client.dart';
 import '../route_memory/route_media.dart';
 import '../route_memory/route_observation_source.dart';
+import '../route_memory/route_token.dart';
 import 'mall_map.dart';
 
 class MallCapture {
@@ -15,8 +15,9 @@ class MallCapture {
   final LandmarkAnalysis analysis;
   final DateTime capturedAt;
 
-  Iterable<String> get recognizedLabels =>
-      analysis.text.map((line) => line.trim()).where(MallMap.validLabel);
+  late final List<String> recognizedLabels = List.unmodifiable(
+    analysis.text.map((line) => line.trim()).where(MallMap.validLabel).toSet(),
+  );
 
   CapturedRouteView reference(String ownerId, String viewId) =>
       CapturedRouteView(
@@ -53,8 +54,11 @@ class MallSignDraft {
   final MallCapture capture;
   String? _segmentId;
   int? _order;
+  String? _confirmedName;
 
-  String get suggestion => capture.recognizedLabels.firstOrNull ?? '';
+  String? get confirmedName => _confirmedName;
+  String get suggestion =>
+      _confirmedName ?? capture.recognizedLabels.firstOrNull ?? '';
 }
 
 class MallSavedMap {
@@ -143,13 +147,7 @@ class MallRecording {
         segment.id: (label: _nodes[segment.fromId]!.name, isStart: false),
   };
 
-  static String newId() {
-    final random = Random.secure();
-    return List.generate(
-      16,
-      (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
-    ).join();
-  }
+  static String newId() => newRouteToken();
 
   MallNode _checkedNode(String name, String? existingId) {
     if (existingId != null) {
@@ -351,6 +349,14 @@ class MallRecording {
     _pendingSigns[sign.id] = sign;
     if (_direction != null) _segmentSigns.add(sign);
     return sign;
+  }
+
+  void confirmSignName(String signId, String name) {
+    final sign = _pendingSigns[signId];
+    if (sign == null || !MallMap.validLabel(name)) {
+      throw const FormatException('Check the sign name');
+    }
+    sign._confirmedName = name;
   }
 
   void reviewSign(String signId, String? name) {

@@ -41,9 +41,26 @@ class DepthObject {
   final double score;
   final Rect box;
   final double? rangeM;
+
+  /// Stationary trial only. The range describes a sampled surface in the box.
+  bool get nearSurface =>
+      reason == 'ready' && rangeM != null && rangeM! >= 0.2 && rangeM! <= 1.0;
   final String reason;
   final Offset? samplePoint;
   final int? validDepth, depthTotal;
+}
+
+/// Keep the original overlay indices. Use track order for the remaining
+/// observations so detector reordering cannot interrupt a manual reading.
+List<DepthObject> depthReadingOrder(List<DepthObject> objects) {
+  return objects.toList()..sort((a, b) {
+    if (a.nearSurface != b.nearSurface) return a.nearSurface ? -1 : 1;
+    if (a.nearSurface) {
+      final distance = a.rangeM!.compareTo(b.rangeM!);
+      if (distance != 0) return distance;
+    }
+    return a.trackId.compareTo(b.trackId);
+  });
 }
 
 double _iou(Rect a, Rect b) {

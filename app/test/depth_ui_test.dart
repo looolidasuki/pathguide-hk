@@ -109,6 +109,70 @@ Future<void> showDepth(
 void main() {
   for (final language in AppLanguage.values) {
     testWidgets(
+      'near surface takes precedence only while confirmed ${language.name}',
+      (tester) async {
+        final source = FakeDepthSource(), speaker = DepthSpeaker();
+        final en = language == AppLanguage.english;
+        await showDepth(
+          tester,
+          source,
+          language: language,
+          objects: true,
+          speaker: speaker,
+          scale: 1.5,
+        );
+        await tester.tap(find.byKey(const ValueKey('depth-toggle')));
+        await tester.pump();
+        final frame = [
+          FakeDepthSource.object(id: 1, known: false),
+          FakeDepthSource.object(id: 6, range: 2, box: [.3, .2, .15, .5]),
+          FakeDepthSource.object(id: 18, range: 1, box: [.48, .2, .15, .5]),
+          FakeDepthSource.object(range: .6, box: [.7, .2, .2, .5]),
+        ];
+        final status = find.byKey(const ValueKey('depth-status'));
+        String current() => tester.widget<Text>(status).data!;
+        final cue = en ? 'Near surface' : '近距離表面';
+        source.objectFrame(1, frame);
+        source.objectFrame(1.15, frame);
+        await tester.pump();
+        expect(current(), isNot(contains(cue)));
+        source.objectFrame(1.3, frame);
+        await tester.pump();
+        expect(current(), contains(cue));
+        expect(current(), contains(en ? 'Right of image' : '畫面右方'));
+        expect(speaker.words, isEmpty);
+        speaker.speaking = Completer<void>();
+        await tester.tap(find.byKey(const ValueKey('depth-read')));
+        await tester.pump();
+        final message = speaker.words.single;
+        expect(message, startsWith(cue));
+        expect(
+          message.indexOf('0.6'),
+          inInclusiveRange(0, message.indexOf('1.0') - 1),
+        );
+        expect(message, contains(en ? 'Range unknown' : '距離未知'));
+        expect(message, isNot(contains('2.0')));
+        final stops = speaker.stops;
+        source.objectFrame(1.45, frame.reversed.toList());
+        await tester.pump();
+        expect(speaker.stops, stops);
+        source.objectFrame(1.6, [
+          ...frame.take(3),
+          FakeDepthSource.object(known: false, box: [.7, .2, .2, .5]),
+        ]);
+        await tester.pump();
+        expect(speaker.stops, greaterThan(stops));
+        expect(current(), contains(cue));
+        expect(current(), contains(en ? 'Centre of image' : '畫面中央'));
+        speaker.speaking!.complete();
+        await tester.pump(const Duration(milliseconds: 801));
+        expect(current(), isNot(contains(cue)));
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump();
+        await source.events.close();
+      },
+    );
+    testWidgets(
       'empty and stale observations can be read and recovered ${language.name}',
       (tester) async {
         final source = FakeDepthSource(), speaker = DepthSpeaker();
@@ -179,6 +243,59 @@ void main() {
       },
     );
   }
+  testWidgets('near cue uses unrounded distance and screen reader only', (
+    tester,
+  ) async {
+    final source = FakeDepthSource(), speaker = DepthSpeaker();
+    final messages = <String>[];
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockDecodedMessageHandler<Object?>(
+      SystemChannels.accessibility,
+      (message) async {
+        if (message is Map && message['type'] == 'announce') {
+          messages.add(message['data']['message'] as String);
+        }
+        return null;
+      },
+    );
+    addTearDown(
+      () => messenger.setMockDecodedMessageHandler<Object?>(
+        SystemChannels.accessibility,
+        null,
+      ),
+    );
+    await showDepth(
+      tester,
+      source,
+      speaker: speaker,
+      screenReader: true,
+      objects: true,
+    );
+    await tester.tap(find.byKey(const ValueKey('depth-toggle')));
+    await tester.pump();
+    Future<void> read(double time, double range) async {
+      for (var i = 0; i < 3; i++) {
+        source.objectFrame(time + i * .15, [
+          FakeDepthSource.object(range: range),
+        ]);
+      }
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('depth-read')));
+      await tester.pump();
+    }
+
+    await read(1, 1.01);
+    expect(messages.single, contains('1.0 米'));
+    expect(messages.single, isNot(contains('近距離表面')));
+    await read(1.5, 1);
+    expect(messages, hasLength(2));
+    expect(messages.last, startsWith('近距離表面'));
+    expect(speaker.words, isEmpty);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+    await source.events.close();
+  });
   testWidgets('VoiceOver reads unknown status once without TTS', (
     tester,
   ) async {

@@ -114,6 +114,7 @@ void main() {
     'revision',
     'direction',
     'missing',
+    'duplicate',
     'preprocess',
     'ocr',
     'nan',
@@ -162,6 +163,8 @@ void main() {
             ]
           : [
               const RouteViewDistance('three-exit', 'front', 1),
+              if (scenario == 'duplicate')
+                const RouteViewDistance('three-exit', 'front', 1),
               RouteViewDistance(
                 'two-exit',
                 'front',

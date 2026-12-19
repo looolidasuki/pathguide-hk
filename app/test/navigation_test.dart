@@ -435,6 +435,70 @@ void main() {
       nav.dispose();
       await services.stream.close();
     });
+    Future<void> walk(Iterable<int> positions) async {
+      await nav.select(place());
+      await nav.start();
+      for (final east in positions) {
+        services.now += const Duration(seconds: 10);
+        services.emit(east.toDouble());
+      }
+    }
+
+    test('repeat includes the announced turn with updated distance', () async {
+      await walk([0, 20, 40, 55, 60]);
+      expect(nav.nextInstruction(), contains('左轉'));
+      for (final east in [80, 87, 90]) {
+        services.now += const Duration(seconds: 10);
+        services.emit(east.toDouble());
+      }
+      expect(nav.announcement, contains('左轉'));
+      expect(nav.nextInstruction(), nav.announcement);
+      services.now += const Duration(seconds: 1);
+      services.emit(92);
+      expect(nav.nextInstruction(), contains('8 米後，左轉'));
+      services.now += const Duration(seconds: 1);
+      services.emit(93, accuracy: 24);
+      expect(nav.nextInstruction(), isNot(contains('左轉')));
+    });
+
+    test(
+      'nearby rechecks fixes, expires once and rejects a distant fix',
+      () async {
+        await walk([for (int x = 0; x <= 190; x += 10) x]);
+        expect(nav.state, NavigationState.nearby);
+        final id = nav.announcementId;
+        services.now += const Duration(seconds: 1);
+        services.emit(191);
+        expect(nav.announcementId, id);
+        services.now += const Duration(seconds: 30);
+        expect(nav.nextInstruction(), contains('沒有有效'));
+        await Future<void>.delayed(const Duration(milliseconds: 1100));
+        expect(nav.state, NavigationState.locationPoor);
+        expect(nav.announcementId, id + 1);
+        expect(nav.announcement, contains('定位暫時不足'));
+        services.now += const Duration(seconds: 1);
+        services.emit(40);
+        expect(nav.nextInstruction(), contains('沒有有效'));
+        expect(await nav.currentPosition(), isNot(contains('路線剩餘')));
+        services.now += const Duration(seconds: 1);
+        services.emit(192);
+        expect(nav.state, isNot(NavigationState.nearby));
+        services.now += const Duration(seconds: 1);
+        services.emit(193);
+        expect(nav.state, NavigationState.nearby);
+        await nav.end();
+      },
+    );
+
+    test('location stream closure immediately withdraws nearby', () async {
+      await walk([for (int x = 0; x <= 190; x += 10) x]);
+      expect(nav.state, NavigationState.nearby);
+      await services.stream.close();
+      expect(nav.state, NavigationState.locationPoor);
+      expect(nav.nextInstruction(), contains('沒有有效'));
+      expect(await nav.currentPosition(), contains('定位暫時不足'));
+    });
+
     test('superseded search cannot replace a newer result', () async {
       final old = Completer<List<Place>>();
       services.searchPending = old;

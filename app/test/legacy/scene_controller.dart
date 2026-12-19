@@ -1,11 +1,10 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-
-import '../route_memory/route_observation_source.dart';
-import '../tts/announcer.dart';
-import '../tts/speech_coordinator.dart';
-import 'scene_backend.dart';
+import 'package:pathguide/route_memory/route_observation_source.dart';
+import 'package:pathguide/scene/scene_backend.dart';
+import 'package:pathguide/tts/announcer.dart';
+import 'package:pathguide/tts/speech_coordinator.dart';
 
 enum SceneStatus { idle, capturing, analysing, complete, failed, cancelled }
 

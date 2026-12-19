@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import '../serial_queue.dart';
 import 'announcer.dart';
 
 enum SpeechChannel { scene, environment, sceneStatus, navigation }
@@ -21,7 +22,7 @@ enum SceneSpeechEvent {
 class SpeechCoordinator {
   SpeechCoordinator(this.output);
   final Speaker output;
-  Future<void> _operations = Future<void>.value();
+  final _operations = SerialQueue();
   SpeechChannel? _owner;
   int _generation = 0;
   bool _suspended = false;
@@ -96,12 +97,6 @@ class SpeechCoordinator {
 
   Speaker channel(SpeechChannel channel) => _ChannelSpeaker(this, channel);
 
-  Future<void> _serialize(Future<void> Function() action) {
-    final next = _operations.then((_) => action());
-    _operations = next.catchError((Object _) {});
-    return next;
-  }
-
   Future<void> suspend(bool value) async {
     _suspended = value;
     if (value) await stop();
@@ -125,7 +120,7 @@ class SpeechCoordinator {
     ++_generation;
     _owner = null;
     _changed();
-    return _serialize(output.stop);
+    return _operations.run(output.stop);
   }
 
   Future<void> _speak(
@@ -144,20 +139,15 @@ class SpeechCoordinator {
     final generation = ++_generation;
     _owner = channel;
     _changed();
+    bool stillCurrent() =>
+        !_suspended && generation == _generation && (isCurrent?.call() ?? true);
+
     Future<void>? utterance;
     try {
-      await _serialize(() async {
-        if (_suspended ||
-            generation != _generation ||
-            !(isCurrent?.call() ?? true)) {
-          return;
-        }
+      await _operations.run(() async {
+        if (!stillCurrent()) return;
         await output.stop();
-        if (_suspended ||
-            generation != _generation ||
-            !(isCurrent?.call() ?? true)) {
-          return;
-        }
+        if (!stillCurrent()) return;
         // Release the command lock while speech plays, allowing preemption.
         onSceneEvent?.call(SceneSpeechEvent.submitted);
         utterance = output.speak(text);
@@ -183,12 +173,27 @@ class SpeechCoordinator {
   }
 }
 
-class _ChannelSpeaker implements Speaker {
+class _ChannelSpeaker implements CoordinatedSpeaker {
   _ChannelSpeaker(this.coordinator, this.source);
   final SpeechCoordinator coordinator;
   final SpeechChannel source;
   @override
   Future<void> speak(String text) => coordinator._speak(source, text);
+  @override
+  Future<bool> trySpeak(
+    String text, {
+    required bool Function() isCurrent,
+  }) async {
+    var completed = false;
+    await coordinator._speak(
+      source,
+      text,
+      isCurrent: isCurrent,
+      onSceneEvent: (event) => completed = event == SceneSpeechEvent.finished,
+    );
+    return completed;
+  }
+
   @override
   Future<void> stop() => coordinator.stop(source);
   @override

@@ -60,5 +60,45 @@
       "The fork, reconnection, and reopened shop routes still work using the iOS camera and Vision channel fixtures."
     ],
     "fieldAcceptance": "pending real iPhone VoiceOver recording in a mall, including on-device OCR and interruption during naming"
+  },
+  "recordingOcrAndDirection": {
+    "sourceBaseline": "f9663bb",
+    "reproduced": "The photographed start opened with an empty name when the Vision fixture had the text 萬寧 available.",
+    "verification": {
+      "flutter analyze --no-pub": "passed",
+      "flutter test --no-pub test/mall_page_test.dart": "4 passed",
+      "flutter test --no-pub --concurrency=2": {
+        "passed": 671,
+        "skipped": 7
+      },
+      "flutter build ios --simulator --no-pub": "passed",
+      "macOS Apple Vision with RouteLandmarkAnalyzer": "read MANNINGS and 萬寧 on a generated bilingual sign; the visual-only request returned no text"
+    },
+    "covered": [
+      "Start names prefill from the same photo, remain editable, and keep the selected left, straight or right reference after photographing and pausing.",
+      "Junction names prefill from OCR, with alternate lines offered for selection. Next-passage buttons appear left, straight and right in order.",
+      "Sign names may be corrected immediately or deferred. A corrected sign keeps its ordered passage and shop association after saving and reopening.",
+      "The door still offers OCR alternatives and an editable empty field when no text is returned. A new start with no recognized text can be named manually."
+    ],
+    "fieldAcceptance": "pending installation and iPhone testing with photographed signs and VoiceOver"
+  },
+  "recordingStepControls": {
+    "date": "2026-12-04",
+    "sourceBaseline": "3d525d9",
+    "verification": {
+      "flutter analyze --no-pub": "passed",
+      "flutter test --no-pub test/mall_page_test.dart": "4 passed",
+      "flutter test --no-pub --concurrency=2": {
+        "passed": 671,
+        "skipped": 7
+      },
+      "flutter build ios --simulator --no-pub": "passed"
+    },
+    "covered": [
+      "Selecting a direction shows the approach-photo action. Photographing the approach then shows junction and entrance capture, with both controls reachable at 320 × 568 and double text size.",
+      "Optional retake, sign capture, discard, resume and additional start actions still work through More actions. Camera pause is reachable through the labeled toolbar button.",
+      "Finishing is offered at a recorded position. OCR, sign review, reconnecting at an existing junction, saving and reopening continue to work in the camera and Vision fixture."
+    ],
+    "fieldAcceptance": "pending installation and checks with VoiceOver and actual storefronts"
   }
 }

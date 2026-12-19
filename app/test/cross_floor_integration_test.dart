@@ -37,8 +37,7 @@ void main() {
       final settings = AppSettings.memory();
       await t.pumpWidget(PathGuideApp(settings: settings));
       await t.pumpAndSettle();
-      await t.ensureVisible(find.text('設定與使用教學'));
-      await t.tap(find.text('設定與使用教學'));
+      await t.tap(find.byTooltip('設定與使用教學'));
       await t.pumpAndSettle();
       await t.ensureVisible(find.text('開發測試'));
       await t.tap(find.text('開發測試'));

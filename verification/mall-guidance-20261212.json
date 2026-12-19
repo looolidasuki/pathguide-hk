@@ -1,0 +1,9 @@
+{
+  "sourceBaseline": "0c77f84",
+  "checks": {
+    "flutter analyze --no-pub": "passed",
+    "flutter test --no-pub test/mall_navigation_test.dart test/mall_page_test.dart": {"passed": 18}
+  },
+  "syntheticCoverage": ["unconfirmed start for 30 seconds and retry", "straight start recovery after loss", "simulated screen reader start label, turn repeat and camera pause"],
+  "pending": ["iPhone VoiceOver and Screen Curtain", "supervised mall trial and adjustment of the 12-second help delay"]
+}

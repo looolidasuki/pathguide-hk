@@ -1,0 +1,20 @@
+{
+  "dateHongKong": "2026-12-13",
+  "baseCommit": "81ac6ea6e5eca2a66a84b5720cdb96f11cbaeb81",
+  "summary": "用同一個函數產生路線與請求的 128 位識別碼，地標回覆沿用同一組請求資料及共用特徵大小檢查。",
+  "netProductionLinesRemoved": 23,
+  "testLinesAdded": 37,
+  "regressions": [
+    "戶外及商場路線識別碼維持 32 個小寫十六進制字元並分開產生",
+    "空白與超長地標特徵不送往原生比較；回覆的前處理版本不符仍拒絕"
+  ],
+  "checks": {
+    "flutterAnalyzeChangedFiles": 9,
+    "scopedRouteAndLandmarkTests": 72,
+    "flutterTestsWithSceneDescriptionEnabled": 752,
+    "iOSSimulatorBuild": "passed"
+  },
+  "limitations": [
+    "未安裝 iPhone；實際裝置拍攝、定位及 VoiceOver 待驗收。"
+  ]
+}

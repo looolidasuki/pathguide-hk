@@ -1,0 +1,18 @@
+{
+  "dateHongKong": "2026-12-13",
+  "summary": "第十六輪在載入內置物件模型前核對檔名、大小和 SHA-256，並核對原生回報的輸入尺寸及類別映射。",
+  "covered": [
+    "同大小錯誤檔案會重新安裝；已核對的快取不重寫",
+    "內置檔案雜湊不符不替換原檔；替換失敗清理暫存",
+    "模型輸入尺寸、類別數量和映射不合時不輸出辨識結果"
+  ],
+  "engineeringChecks": {
+    "scope": "Combined working checkout; targeted analysis of the 13 changed Dart source/test files",
+    "targetedFlutterAnalyze": "clean",
+    "flutterTestsWithSceneDescriptionEnabled": 733,
+    "iOSSimulator": "built"
+  },
+  "limitations": [
+    "未更換 YOLO 權重或類別。遠端或私人模型派發、版本回退及 iPhone／Android 實際載入時間未驗。"
+  ]
+}

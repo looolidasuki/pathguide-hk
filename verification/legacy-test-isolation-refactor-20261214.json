@@ -1,0 +1,19 @@
+{
+  "dateHongKong": "2026-12-14",
+  "baseCommit": "41a0af69388f98eb2bce782f45c51c8fc9b96697",
+  "summary": "舊版程式移至測試目錄，只調整匯入及空行。",
+  "productionLinesRelocatedBeforeImportFormatting": 4386,
+  "trackedLibLines": 34155,
+  "checks": {
+    "reachableDartFilesBeforeAndAfter": 117,
+    "unchangedBodiesExcludingImports": 10,
+    "flutterAnalyzeTrackedDartFiles": 204,
+    "scopedTests": 67,
+    "flutterTestsWithSceneDescriptionEnabled": 755,
+    "iOSSimulatorBuild": "passed"
+  },
+  "limitations": [
+    "全目錄分析另有兩項未追蹤草稿的括號風格提示，未包含在提交中。",
+    "未驗收 iPhone 或 VoiceOver，未量度安裝體積。"
+  ]
+}

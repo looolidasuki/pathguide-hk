@@ -1,0 +1,19 @@
+{
+  "dateHongKong": "2026-12-13",
+  "summary": "第十七輪抽出商場錄路表單，並補足戶外至室內銜接與關閉求助後的提示。",
+  "covered": [
+    "中英錄路表單分清相片相對方向及導航轉向；只在確認後提交",
+    "中英銜接頁區分未預選、沒有路網、可選路網及手動進入；已變更路網須重選",
+    "關閉求助後提示手動核對位置與面向；不自動開相機或重播舊轉向",
+    "商場相機重行合成測試明確模擬 App 在前景"
+  ],
+  "engineeringChecks": {
+    "scope": "Combined working checkout; targeted analysis of the 13 changed Dart source/test files",
+    "targetedFlutterAnalyze": "clean",
+    "flutterTestsWithSceneDescriptionEnabled": 733,
+    "iOSSimulator": "built"
+  },
+  "limitations": [
+    "待真機測 VoiceOver 焦點與實際起音、商場分叉及店門。未做跨樓層商場導航、真機裝機或實地驗收。"
+  ]
+}

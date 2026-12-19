@@ -125,6 +125,61 @@ void main() {
     });
   }
 
+  test('walking is opt-in and signals must match the current session', () async {
+    final native = RouteNativeFixture()..attach();
+    final camera = RouteObservationSource(supported: true);
+    final received = <RouteCaptureStatus>[];
+    final subscription = camera.events.listen(received.add);
+    addTearDown(native.detach);
+    addTearDown(subscription.cancel);
+
+    expect(
+      await camera.start(routeId: 'same-route', routeVersion: 1),
+      RouteCaptureStatus.running,
+    );
+    final old = Map<String, Object?>.from(native.current!);
+    expect(old.containsKey('trackWalking'), isFalse);
+    expect(await camera.stop(), RouteCaptureStatus.stopped);
+    expect(
+      await camera.start(routeId: 'same-route', routeVersion: 2, trackWalking: true),
+      RouteCaptureStatus.running,
+    );
+    final current = native.current!;
+    expect(current['trackWalking'], isTrue);
+    native.current = old;
+    native.sendEvent('paused');
+    native.current = {...current, 'routeVersion': 1};
+    native.sendEvent('stopped');
+    native.current = current;
+    native.sendEvent('interrupted');
+    await Future<void>.delayed(Duration.zero);
+    expect(received, [RouteCaptureStatus.paused]);
+    expect(await camera.stop(), RouteCaptureStatus.stopped);
+  });
+
+  test('late cancelled photo cannot clear the next pending photo', () async {
+    final native = RouteNativeFixture()..delayCapture = true;
+    native.attach();
+    addTearDown(native.detach);
+    final camera = RouteObservationSource(supported: true);
+    await camera.start(routeId: 'route-a', routeVersion: 3);
+    final first = camera.capture();
+    await Future<void>.delayed(Duration.zero);
+    final oldReply = native.captureReply!, oldFrame = native.capturedResponse;
+    await camera.cancelCapture();
+    expect((await first).status, RouteCaptureStatus.cancelled);
+
+    final second = camera.capture();
+    await Future<void>.delayed(Duration.zero);
+    final newReply = native.captureReply!, newFrame = native.capturedResponse;
+    oldReply.complete(oldFrame);
+    await Future<void>.delayed(Duration.zero);
+    expect((await camera.capture()).status, RouteCaptureStatus.busy);
+    newReply.complete(newFrame);
+    expect((await second).status, RouteCaptureStatus.captured);
+    expect(await camera.stop(), RouteCaptureStatus.stopped);
+  });
+
   test(
     'stop cancels a pending photo before its late native response arrives',
     () async {

@@ -1,0 +1,17 @@
+{
+  "dateHongKong": "2026-12-13",
+  "summary": "第十五輪拒絕辨識中斷後遲到的初始化成功訊息，即時辨識及戶外導航共用三秒影格有效期。合成測試涵蓋時序倒置、重複、逾時及恢復。真機時鐘及延遲待驗。",
+  "checks": {
+    "command": "flutter test --no-pub --dart-define=SCENE_DESCRIPTION_ENABLED=true --reporter expanded test/recognition_session_test.dart test/ios_demo_test.dart test/navigation_recognition_test.dart test/platform_mapping_test.dart",
+    "passed": 56,
+    "integration": {
+      "flutterTestsWithScene": 731,
+      "flutterAnalyze": "clean",
+      "iOSSimulator": "built, existing flutter_tts Swift Package Manager warning",
+      "scope": "Combined workspace rounds 14-17"
+    }
+  },
+  "limitations": [
+    "Timestamp starts at native callback, not sensor exposure. Device clock changes and on-device latency untested. Android build unavailable."
+  ]
+}

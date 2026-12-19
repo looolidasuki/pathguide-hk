@@ -22,25 +22,34 @@ class TaskHomePage extends StatelessWidget {
       key: const ValueKey('task-home'),
       padding: const EdgeInsets.all(20),
       children: <Widget>[
-        Semantics(
-          header: true,
-          child: AppText(
-            '領路通',
-            style: Theme.of(context).textTheme.headlineMedium,
-          ),
+        Row(
+          children: [
+            Expanded(
+              child: Semantics(
+                header: true,
+                child: AppText(
+                  '領路通',
+                  style: Theme.of(context).textTheme.headlineMedium,
+                ),
+              ),
+            ),
+            IconButton(
+              tooltip: context.tr('設定與使用教學'),
+              onPressed: onSettings,
+              icon: const Icon(Icons.settings_outlined),
+            ),
+          ],
         ),
-        const SizedBox(height: 12),
-        const AppText('先選擇任務。基本辨識毋須登入，也不會儲存或上傳相片。'),
         const SizedBox(height: 24),
         _task(
-          '即時辨識',
+          '即時物件辨識',
           '用相機辨識支援的物件，聽取簡短結果。',
           Icons.visibility_rounded,
           onExplore,
         ),
         _task(
           '路線導航',
-          '搜尋戶外目的地，或錄製室內路標路線。',
+          '戶外步行、室內導航、錄路同重行。',
           Icons.navigation_outlined,
           onNavigation,
         ),
@@ -49,12 +58,6 @@ class TaskHomePage extends StatelessWidget {
           '拍攝或選圖，閱讀文字或查詢菜單價錢。',
           Icons.text_snippet_outlined,
           onMenu,
-        ),
-        const SizedBox(height: 8),
-        OutlinedButton.icon(
-          onPressed: onSettings,
-          icon: const Icon(Icons.settings_outlined),
-          label: const AppText('設定與使用教學'),
         ),
       ],
     ),

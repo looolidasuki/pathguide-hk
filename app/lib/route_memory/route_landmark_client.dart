@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart';
@@ -7,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'route_observation_source.dart';
 import 'route_localizer.dart';
 import 'route_platform_profile.dart';
+import 'route_token.dart';
 
 class LandmarkFailure implements Exception {
   const LandmarkFailure(this.code);
@@ -26,13 +26,13 @@ class LandmarkAnalysis {
 /// replies. Native retains its busy latch until cancelled work has drained.
 class RouteLandmarkClient {
   static const _channel = MethodChannel('hk.pathguide/route_landmark');
-  final _prefix = List.generate(
-    16,
-    (_) => Random.secure().nextInt(256).toRadixString(16).padLeft(2, '0'),
-  ).join();
+  final _prefix = newRouteToken();
   int _serial = 0, _epoch = 0;
   String? _pending;
   bool _disposed = false;
+  static bool _validFeature(Uint8List bytes) =>
+      bytes.isNotEmpty && bytes.length <= 65536;
+
   Future<Map<String, Object?>> _call(
     String method,
     Map<String, Object?> args,
@@ -41,24 +41,21 @@ class RouteLandmarkClient {
     if (_pending != null) throw const LandmarkFailure('busy');
     final id = '$_prefix-${++_serial}', epoch = _epoch;
     _pending = id;
-    final payload = {
-      ...args,
+    final identity = {
       'requestId': id,
+      'inputSha': args['inputSha'],
       'featureRevision': RouteLocalizer.featureRevision,
       'preprocessRevision': RouteLocalizer.preprocessRevision,
     };
     try {
       final value = await _channel
-          .invokeMapMethod<String, Object?>(method, payload)
+          .invokeMapMethod<String, Object?>(method, {...args, ...identity})
           .timeout(const Duration(seconds: 8));
       if (_disposed || epoch != _epoch) {
         throw const LandmarkFailure('cancelled');
       }
       if (value == null ||
-          value['requestId'] != id ||
-          value['inputSha'] != args['inputSha'] ||
-          value['featureRevision'] != RouteLocalizer.featureRevision ||
-          value['preprocessRevision'] != RouteLocalizer.preprocessRevision) {
+          identity.entries.any((e) => value[e.key] != e.value)) {
         throw const LandmarkFailure('invalid');
       }
       if (value['status'] != 'ok') {
@@ -91,8 +88,7 @@ class RouteLandmarkClient {
     final feature = v['feature'];
     final text = v['text'];
     if (feature is! Uint8List ||
-        feature.isEmpty ||
-        feature.length > 65536 ||
+        !_validFeature(feature) ||
         v['featureSha'] != sha256.convert(feature).toString() ||
         text is! List ||
         text.length > 32 ||
@@ -108,11 +104,10 @@ class RouteLandmarkClient {
     Uint8List query,
     List<Uint8List> references,
   ) async {
-    if (query.isEmpty ||
-        query.length > 65536 ||
+    if (!_validFeature(query) ||
         references.isEmpty ||
         references.length > 64 ||
-        references.any((b) => b.isEmpty || b.length > 65536)) {
+        !references.every(_validFeature)) {
       throw const LandmarkFailure('invalid');
     }
     final v = await _call('compare', {

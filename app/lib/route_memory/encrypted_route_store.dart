@@ -5,13 +5,15 @@ import 'dart:math';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:crypto/crypto.dart' as hashes;
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../serial_queue.dart';
 import 'route_package.dart';
 import 'route_file_policy.dart';
+import 'route_store_files.dart';
+import 'route_token.dart';
 
 abstract interface class RouteKeyVault {
   Future<List<int>?> read();
@@ -67,14 +69,8 @@ class RouteStoreLimits {
       viewsPerRoute;
 }
 
-class _RouteActor {
-  Future<void> tail = Future.value();
+class _RouteActor extends SerialQueue {
   final Map<String, int> routeEpoch = {};
-  Future<T> run<T>(Future<T> Function() action) {
-    final next = tail.then((_) => action());
-    tail = next.then<void>((_) {}, onError: (Object _, StackTrace _) {});
-    return next;
-  }
 }
 
 class RouteWriteToken {
@@ -99,7 +95,7 @@ class EncryptedRouteStore {
   static final Map<String, _RouteActor> _actors = {};
   final Directory directory;
   final RouteKeyVault _vault;
-  final RouteFilePolicy? _files;
+  final RouteStoreFiles _files;
   final bool _mall;
   final RouteStoreLimits limits;
   final Future<void> Function(String)? _hook;
@@ -152,40 +148,12 @@ class EncryptedRouteStore {
                 ? const RouteStoreLimits(documentBytes: 512 * 1024)
                 : const RouteStoreLimits()),
         checkpoint,
-        policy,
+        RouteStoreFiles(policy),
         mall,
       );
     } catch (_) {
       throw const RouteStoreFailure(RouteProblem.io);
     }
-  }
-
-  Future<void> _writeFile(
-    File file,
-    List<int> bytes, {
-    bool routeVersion = false,
-  }) async {
-    if (_files != null) {
-      await _files.write(file, bytes, routeVersion: routeVersion);
-    } else {
-      await file.writeAsBytes(bytes, flush: true);
-    }
-  }
-
-  Future<void> _renameFile(File source, String destination) async {
-    if (_files != null) {
-      await _files.rename(source, destination);
-    } else {
-      await source.rename(destination);
-    }
-  }
-
-  Future<Directory> _createDirectory(Directory dir) async {
-    if (_files != null) {
-      await _files.createDirectory(dir);
-      return dir;
-    }
-    return dir.create();
   }
 
   RouteWriteToken capture(String id) =>
@@ -203,13 +171,8 @@ class EncryptedRouteStore {
     await _hook?.call(name);
   }
 
-  String _sha(List<int> bytes) => hashes.sha256.convert(bytes).toString();
-  String _random() => List.generate(
-    16,
-    (_) => Random.secure().nextInt(256),
-  ).map((b) => b.toRadixString(16).padLeft(2, '0')).join();
   Directory _routeDir(String id) =>
-      Directory('${directory.path}/${_sha(utf8.encode(id))}');
+      Directory('${directory.path}/${routeSha256(utf8.encode(id))}');
   File get _catalogFile => File('${directory.path}/catalog.enc');
 
   Future<T> _locked<T>(Future<T> Function(SecretKey) action) =>
@@ -296,14 +259,15 @@ class EncryptedRouteStore {
     SecretKey key,
     String aad, {
     int limit = 2 * 1024 * 1024,
+    String? expectedSha,
   }) async {
     try {
-      if (await FileSystemEntity.type(file.path, followLinks: false) !=
-              FileSystemEntityType.file ||
-          await file.length() > limit) {
-        throw const FormatException();
-      }
-      final sealed = jsonDecode(await file.readAsString()) as Map;
+      final bytes = await _files.read(
+        file,
+        limit: limit,
+        expectedSha: expectedSha,
+      );
+      final sealed = _decodeMap(bytes);
       return await _cipher.decrypt(
         SecretBox(
           base64Decode(sealed['data'] as String),
@@ -318,20 +282,8 @@ class EncryptedRouteStore {
     }
   }
 
-  Future<Map<String, dynamic>> _unseal(
-    File file,
-    SecretKey key,
-    String aad, {
-    int limit = 2 * 1024 * 1024,
-  }) async {
-    try {
-      return jsonDecode(
-        utf8.decode(await _unsealBytes(file, key, aad, limit: limit)),
-      ) as Map<String, dynamic>;
-    } catch (_) {
-      throw const RouteStoreFailure(RouteProblem.corrupt);
-    }
-  }
+  Map<String, dynamic> _decodeMap(List<int> bytes) =>
+      jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
 
   Map<String, dynamic> _empty() => {
     'schema': 1,
@@ -341,8 +293,8 @@ class EncryptedRouteStore {
   };
   Future<Map<String, dynamic>> _catalog(SecretKey key) async {
     if (!await _catalogFile.exists()) return _empty();
-    final cat = await _unseal(_catalogFile, key, 'catalog');
     try {
+      final cat = _decodeMap(await _unsealBytes(_catalogFile, key, 'catalog'));
       if ((cat['schema'] != 1 && !(_mall && cat['schema'] == 2)) ||
           cat['owner'] != 'device-local') {
         throw const RouteStoreFailure(RouteProblem.incompatible);
@@ -457,12 +409,12 @@ class EncryptedRouteStore {
       throw const RouteStoreFailure(RouteProblem.capacity);
     }
     await _budget(bytes.length, maintenance: maintenance);
-    final temp = File('${directory.path}/${_random()}.tmp');
-    await _writeFile(temp, bytes);
+    final temp = File('${directory.path}/${newRouteToken()}.tmp');
+    await _files.write(temp, bytes);
     await _step('beforeCatalogCommit');
     if (token != null) _guard(token);
     try {
-      await _renameFile(temp, _catalogFile.path);
+      await _files.rename(temp, _catalogFile.path);
       await _step('afterCatalogCommit');
     } catch (_) {
       throw const RouteStoreFailure(RouteProblem.outcomeUnknown);
@@ -481,17 +433,14 @@ class EncryptedRouteStore {
     if (info == null) throw const RouteStoreFailure(RouteProblem.notFound);
     final file = File('${_routeDir(id).path}/${info['file']}');
     try {
-      if (await file.length() > _versionEnvelopeLimit) {
-        throw const RouteStoreFailure(RouteProblem.corrupt);
-      }
-      if (_sha(await file.readAsBytes()) != info['sha']) {
-        throw const RouteStoreFailure(RouteProblem.corrupt);
-      }
-      final v = await _unseal(
-        file,
-        key,
-        '$id/$version',
-        limit: _versionEnvelopeLimit,
+      final v = _decodeMap(
+        await _unsealBytes(
+          file,
+          key,
+          '$id/$version',
+          limit: _versionEnvelopeLimit,
+          expectedSha: info['sha'] as String,
+        ),
       );
       final document = RouteDocument.fromMap(
         v['document'] as Map<String, dynamic>,
@@ -499,7 +448,8 @@ class EncryptedRouteStore {
       final published = v['published'] as bool;
       if (v['version'] != version ||
           document.id != id ||
-          _sha(utf8.encode(jsonEncode(v['document']))) != v['manifestSha'] ||
+          routeSha256(utf8.encode(jsonEncode(v['document']))) !=
+              v['manifestSha'] ||
           (published && !document.complete)) {
         throw const FormatException();
       }
@@ -535,16 +485,16 @@ class EncryptedRouteStore {
     }
   }
 
+  List<int> _versions(Map entry) =>
+      (entry['versions'] as Map).keys.cast<String>().map(int.parse).toList()
+        ..sort();
+
   Future<RouteLibraryListing> list() => _locked((key) async {
     final cat = await _catalog(key);
     final routes = <RouteLibraryEntry>[];
     for (final e in (cat['routes'] as Map).entries) {
       final v = e.value as Map;
-      final versions =
-          (v['versions'] as Map).keys
-              .map((s) => int.parse(s as String))
-              .toList()
-            ..sort();
+      final versions = _versions(v);
       final recover = <int>[];
       var name = '';
       RouteProblem? problem;
@@ -711,14 +661,13 @@ class EncryptedRouteStore {
         throw const FormatException();
       }
       final f = File('${_routeDir(id).path}/${info['file']}');
-      if (await FileSystemEntity.type(f.path, followLinks: false) !=
-              FileSystemEntityType.file ||
-          await f.length() > 2 * 1024 * 1024 ||
-          _sha(await f.readAsBytes()) != info['sha']) {
-        throw const FormatException();
-      }
-      final value = await _unsealBytes(f, key, '$id/$version/media/$sha');
-      if (value.length != ref.bytes || _sha(value) != sha) {
+      final value = await _unsealBytes(
+        f,
+        key,
+        '$id/$version/media/$sha',
+        expectedSha: info['sha'] as String,
+      );
+      if (value.length != ref.bytes || routeSha256(value) != sha) {
         throw const FormatException();
       }
       return value;
@@ -745,23 +694,10 @@ class EncryptedRouteStore {
   });
 
   /// Replay is read-only: it never archives a newly observed camera frame.
-  Future<List<int>> readMedia(String id, int version, String sha) =>
-      _locked((key) async {
-        final cat = await _catalog(key);
-        final entry = cat['routes'][id] as Map?;
-        if (entry == null) throw const RouteStoreFailure(RouteProblem.notFound);
-        final snapshot = await _read(id, version, entry, key);
-        final ref = _references(snapshot.document)[sha];
-        if (ref == null) throw const RouteStoreFailure(RouteProblem.notFound);
-        return _readBlob(
-          id,
-          version,
-          sha,
-          ref,
-          entry['versions']['$version']['media'][sha] as Map,
-          key,
-        );
-      });
+  Future<List<int>> readMedia(String id, int version, String sha) async {
+    final media = await readMediaBatch(id, version, hashes: {sha});
+    return Uint8List.fromList(media[sha]!);
+  }
 
   Future<void> _validateImage(List<int> bytes, int width, int height) async {
     if (bytes.length < 4 ||
@@ -832,7 +768,7 @@ class EncryptedRouteStore {
         throw const RouteStoreFailure(RouteProblem.capacity);
       }
       for (final e in refs.entries) {
-        if (_sha(inputs[e.key]!) != e.key) {
+        if (routeSha256(inputs[e.key]!) != e.key) {
           throw const RouteStoreFailure(RouteProblem.invalid);
         }
         if (e.value.width != null) {
@@ -869,7 +805,7 @@ class EncryptedRouteStore {
           limits.documentBytes) {
         throw const RouteStoreFailure(RouteProblem.capacity);
       }
-      final hash = _sha(docBytes);
+      final hash = routeSha256(docBytes);
       final bytes = await _seal(
         {
           'document': doc,
@@ -883,11 +819,11 @@ class EncryptedRouteStore {
       if (bytes.length > _versionEnvelopeLimit) {
         throw const RouteStoreFailure(RouteProblem.capacity);
       }
-      final filename = '${_random()}.enc';
+      final filename = '${newRouteToken()}.enc';
       final index = <String, Map<String, Object>>{
         for (final e in refs.entries)
           e.key: {
-            'file': '${_random()}.enc',
+            'file': '${newRouteToken()}.enc',
             'bytes': e.value.bytes,
             'kind': e.value.width == null ? 'feature' : 'jpeg',
           },
@@ -905,7 +841,11 @@ class EncryptedRouteStore {
         'draft': activate ? null : version,
         'versions': {
           ...?previous?['versions'] as Map?,
-          '$version': {'file': filename, 'sha': _sha(bytes), 'media': index},
+          '$version': {
+            'file': filename,
+            'sha': routeSha256(bytes),
+            'media': index,
+          },
         },
       };
       // Fill cipher SHA values before reserving the exact catalog length. Media
@@ -923,25 +863,25 @@ class EncryptedRouteStore {
         routeAdditional: bytes.length + mediaBudget,
       );
       _guard(token);
-      final folder = await _createDirectory(_routeDir(document.id));
+      final folder = await _files.createDirectory(_routeDir(document.id));
       for (final e in inputs.entries) {
         final sealed = await _sealBytes(
           e.value,
           key,
           '${document.id}/$version/media/${e.key}',
         );
-        index[e.key]!['sha'] = _sha(sealed);
+        index[e.key]!['sha'] = routeSha256(sealed);
         final temp = File('${folder.path}/${index[e.key]!['file']}.tmp');
-        await _writeFile(temp, sealed);
+        await _files.write(temp, sealed);
         await _step('afterMediaWrite');
         _guard(token);
-        await _renameFile(temp, '${folder.path}/${index[e.key]!['file']}');
+        await _files.rename(temp, '${folder.path}/${index[e.key]!['file']}');
       }
       final temp = File('${folder.path}/$filename.tmp');
-      await _writeFile(temp, bytes, routeVersion: true);
+      await _files.write(temp, bytes, routeVersion: true);
       await _step('afterVersionWrite');
       _guard(token);
-      await _renameFile(temp, '${folder.path}/$filename');
+      await _files.rename(temp, '${folder.path}/$filename');
       await _commit(cat, key, token: token);
       return RouteSnapshot(document, version, activate, hash);
     });
@@ -1022,12 +962,7 @@ class EncryptedRouteStore {
         if (entry['active'] != null) entry['active'] as int,
         if (entry['draft'] != null) entry['draft'] as int,
       };
-      final versions =
-          (entry['versions'] as Map).keys
-              .map((s) => int.parse(s as String))
-              .toList()
-            ..sort((a, b) => b.compareTo(a));
-      for (final version in versions) {
+      for (final version in _versions(entry).reversed) {
         if (version == entry['active']) continue;
         try {
           final s = await _read(e.key as String, version, entry, key);

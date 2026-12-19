@@ -1,0 +1,11 @@
+{
+  "sourceBaseline": "2416236",
+  "checks": {
+    "flutter analyze --no-pub": "passed",
+    "flutter test --no-pub test/menu_ui_test.dart test/navigation_recognition_test.dart": {"passed":13},
+    "flutter test --no-pub --dart-define=SCENE_DESCRIPTION_ENABLED=true": {"passed":687,"skipped":0},
+    "flutter build ios --simulator --no-pub": "passed with flutter_tts Swift Package Manager warning"
+  },
+  "coverage": ["Partial reading and layout warnings in status semantics without automatic document speech", "Outdoor object speech mute, unmute and retained expiry and navigation prompts"],
+  "pending": ["Physical device VoiceOver and Screen Curtain", "Live framing assistance"]
+}

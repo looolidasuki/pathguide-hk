@@ -8,6 +8,7 @@ class FakeMenuReader implements MenuReader {
   int reads = 0, listens = 0, cancels = 0, finishes = 0;
   String? phrase = '我想食牛腩飯';
   MenuDocument? document;
+  MenuImageSource? lastSource;
   MenuFailure? speechError;
   MenuFailure? readError;
   bool notifyRecognizing = true;
@@ -23,6 +24,7 @@ class FakeMenuReader implements MenuReader {
     MenuImageSource source, {
     required void Function() onRecognizing,
   }) async {
+    lastSource = source;
     reads++;
     if (readError != null) throw readError!;
     if (recognizingGate != null) await recognizingGate;

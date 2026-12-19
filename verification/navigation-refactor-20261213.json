@@ -1,0 +1,12 @@
+{
+  "sourceBaseline": "b3b8ba2587fb3fb57db36d2adbbc83f03b440c3a",
+  "scope": "Share screen reader announcements, outdoor page dependencies and navigation camera previews without changing page-specific behavior",
+  "dartDiff": {"files": 13, "insertions": 128, "deletions": 182},
+  "checks": {
+    "flutter analyze --no-pub (13 changed Dart files)": "passed",
+    "flutter analyze --no-pub (whole app)": "Two curly_braces_in_flow_control_structures diagnostics in unrelated untracked lib/vision/recognition_question.dart at lines 39 and 42",
+    "flutter test --no-pub --dart-define=SCENE_DESCRIPTION_ENABLED=true --reporter expanded": {"passed": 733},
+    "flutter build ios --simulator --no-pub --dart-define=SCENE_DESCRIPTION_ENABLED=true": "passed with flutter_tts Swift Package Manager compatibility warning"
+  },
+  "limitations": "No physical iPhone installation, VoiceOver, Screen Curtain or outdoor camera validation."
+}

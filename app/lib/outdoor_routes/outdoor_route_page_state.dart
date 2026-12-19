@@ -1,43 +1,57 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 
 import '../navigation/navigation_models.dart';
 import '../navigation/navigation_services.dart';
 import '../navigation/platform_navigation.dart';
+import '../navigation/route_speech.dart';
 import '../settings/app_settings.dart';
 import '../tts/announcer.dart';
 import '../tts/flutter_tts_speaker.dart';
 import 'outdoor_track.dart';
 
-abstract class OutdoorRoutePageState<T extends StatefulWidget> extends State<T>
-    with WidgetsBindingObserver {
-  AppSettings get settings;
-  LocationService? get locationOverride;
-  Speaker? get speakerOverride => null;
-  Duration Function()? get clockOverride => null;
-  DateTime Function()? get wallOverride => null;
+abstract class OutdoorRoutePage extends StatefulWidget {
+  const OutdoorRoutePage({
+    super.key,
+    required this.settings,
+    this.location,
+    this.speaker,
+    this.clock,
+    this.wallClock,
+  });
+
+  final AppSettings settings;
+  final LocationService? location;
+  final Speaker? speaker;
+  final Duration Function()? clock;
+  final DateTime Function()? wallClock;
+}
+
+abstract class OutdoorRoutePageState<T extends OutdoorRoutePage>
+    extends State<T>
+    with WidgetsBindingObserver, RouteSpeech<T> {
+  AppSettings get settings => widget.settings;
 
   late final _location =
-      locationOverride ??
+      widget.location ??
       NativeNavigationServices(MapProvider.apple, recordedTrack: true);
-  late final _speaker =
-      speakerOverride ??
+  @override
+  bool get speechAllowed => foreground;
+  @override
+  late final Speaker routeSpeaker =
+      widget.speaker ??
       FlutterTtsSpeaker(
         onPlaybackEvent: onSpeechPlayback,
         language: settings.language,
         speechRate: settings.speechSpeed.rate,
       );
-  Duration get now => clockOverride?.call() ?? navigationNow();
-  DateTime get wallTime => wallOverride?.call() ?? DateTime.now().toUtc();
+  Duration get now => widget.clock?.call() ?? navigationNow();
+  DateTime get wallTime => widget.wallClock?.call() ?? DateTime.now().toUtc();
   bool get foreground => _foreground;
   bool get english => settings.language == AppLanguage.english;
   String tr(String zh, String en) => english ? en : zh;
-  bool liveFallback(BuildContext context) =>
-      MediaQuery.accessibleNavigationOf(context) &&
-      !MediaQuery.supportsAnnounceOf(context);
 
   bool _foreground = true;
   bool _wantLocation = false;
@@ -45,13 +59,11 @@ abstract class OutdoorRoutePageState<T extends StatefulWidget> extends State<T>
   bool _closing = false;
   DateTime? _captureStartedAt;
   int _locationEpoch = 0;
-  int _speechEpoch = 0;
   late final Timer _heartbeat;
   Future<void> _locationQueue = Future.value();
   StreamSubscription<LocationFix>? _updates;
 
   void onSpeechPlayback(TtsPlaybackEvent event) {}
-  void onSpeechSubmitted(String message, {required bool voiceOver}) {}
   void onFix(LocationFix fix);
   void onLocationError(bool permission);
   void onPulse();
@@ -155,39 +167,6 @@ abstract class OutdoorRoutePageState<T extends StatefulWidget> extends State<T>
     }
   }
 
-  Future<void> stopSpeech() async {
-    ++_speechEpoch;
-    await _speaker.stop();
-  }
-
-  Future<void> say(String message, {bool Function()? isCurrent}) async {
-    if (!mounted || !foreground || isCurrent?.call() == false) return;
-    final ticket = ++_speechEpoch;
-    try {
-      if (MediaQuery.accessibleNavigationOf(context)) {
-        if (MediaQuery.supportsAnnounceOf(context)) {
-          onSpeechSubmitted(message, voiceOver: true);
-          await SemanticsService.sendAnnouncement(
-            View.of(context),
-            message,
-            Directionality.of(context),
-          );
-        }
-        return;
-      }
-      await _speaker.stop();
-      if (mounted &&
-          foreground &&
-          ticket == _speechEpoch &&
-          isCurrent?.call() != false) {
-        onSpeechSubmitted(message, voiceOver: false);
-        await _speaker.speak(message);
-      }
-    } catch (_) {
-      // The current status remains accessible in the page.
-    }
-  }
-
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
@@ -220,27 +199,33 @@ String outdoorDurationLabel(Duration duration, bool english) {
       : '$hour$minutes 分 $seconds 秒';
 }
 
-String outdoorDraftLabel(
-  OutdoorDraftReason? reason,
-  bool english,
-) => switch (reason) {
-  OutdoorDraftReason.noStart =>
-    english ? 'Draft. No reliable starting fix.' : '草稿。未取得可信嘅起點定位。',
-  OutdoorDraftReason.singlePoint =>
-    english ? 'Draft. Only one track point was accepted.' : '草稿。只記錄到起點一個軌跡點。',
-  OutdoorDraftReason.gap =>
-    english ? 'Draft. There is a gap in the recorded track.' : '草稿。錄製軌跡有缺口。',
-  OutdoorDraftReason.shortTrack =>
-    english
-        ? 'Draft. The continuous track is too short to check walking direction.'
-        : '草稿。連續軌跡太短，未能核對行進方向。',
-  OutdoorDraftReason.capacity =>
-    english
-        ? 'Draft. The recording reached its storage limit.'
-        : '草稿。錄製已達容量上限。',
-  null =>
-    english ? 'Ready to trial. Field verification pending.' : '資料齊備可試行。仍待實地驗證。',
-};
+String outdoorDraftLabel(OutdoorDraftReason? reason, bool english) =>
+    switch (reason) {
+      OutdoorDraftReason.noStart =>
+        english
+            ? 'Draft only. No replay without a reliable starting fix.'
+            : '草稿，未能重行。未取得可信嘅起點定位。',
+      OutdoorDraftReason.singlePoint =>
+        english
+            ? 'Draft only. Cannot replay a single point.'
+            : '草稿，未能重行。只記錄到起點一個軌跡點。',
+      OutdoorDraftReason.gap =>
+        english
+            ? 'Draft only. Cannot replay a track with a gap.'
+            : '草稿，未能重行。錄製軌跡有缺口。',
+      OutdoorDraftReason.shortTrack =>
+        english
+            ? 'Draft only. Replay unavailable. The track is too short to check walking direction.'
+            : '草稿，未能重行。連續軌跡太短，未能核對行進方向。',
+      OutdoorDraftReason.capacity =>
+        english
+            ? 'Draft only. Replay unavailable. The recording reached its storage limit.'
+            : '草稿，未能重行。錄製已達容量上限。',
+      null =>
+        english
+            ? 'Ready to trial. Field verification pending.'
+            : '資料齊備可試行。仍待實地驗證。',
+    };
 
 extension OutdoorStatusText on Text {
   Widget withLiveStatus(bool enabled) =>

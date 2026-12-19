@@ -25,44 +25,52 @@ class MenuReadingController extends ChangeNotifier {
   String rawTranscript = '';
   int _generation = 0;
   bool _disposed = false;
-  bool get busy => [
-    MenuState.acquiring,
-    MenuState.recognizing,
-    MenuState.preparing,
-    MenuState.listening,
-    MenuState.finishing,
-  ].contains(state);
+  static const _speechPreparing = '正在準備咪高峰，震動後請講出想食的菜式。';
+  bool get busy => switch (state) {
+    MenuState.ready || MenuState.result || MenuState.failed => false,
+    _ => true,
+  };
   bool get canSearch => document != null && !busy;
   List<MenuEntry> get results =>
       document?.search(query, section: section) ?? [];
+  bool _current(int generation) => !_disposed && generation == _generation;
+
+  void _clearSpeech() {
+    voiceReadout = null;
+    rawTranscript = '';
+    partial = '';
+  }
+
   void _notify() {
     if (!_disposed) notifyListeners();
+  }
+
+  void _report(MenuState nextState, String nextMessage) {
+    state = nextState;
+    message = nextMessage;
+    _notify();
   }
 
   Future<void> read(MenuImageSource source) async {
     if (busy) return;
     final generation = ++_generation;
     document = null;
-    query = '';
-    section = null;
-    voiceReadout = null;
-    rawTranscript = '';
-    partial = '';
-    state = MenuState.acquiring;
-    message = source == MenuImageSource.library ? '正在開啟照片選取。' : '正在開啟菜單拍攝。';
-    _notify();
+    _setQuery('');
+    _clearSpeech();
+    _report(
+      MenuState.acquiring,
+      source == MenuImageSource.library ? '正在開啟照片選取。' : '正在開啟菜單拍攝。',
+    );
     try {
       final d = await reader.read(
         source,
         onRecognizing: () {
-          if (!_disposed && generation == _generation) {
-            state = MenuState.recognizing;
-            message = '正在手機上辨識菜單文字。';
-            _notify();
+          if (_current(generation)) {
+            _report(MenuState.recognizing, '正在手機上辨識菜單文字。');
           }
         },
       );
-      if (_disposed || generation != _generation) return;
+      if (!_current(generation)) return;
       document = d;
       state = d == null ? MenuState.ready : MenuState.result;
       message = d == null
@@ -74,17 +82,20 @@ class MenuReadingController extends ChangeNotifier {
         message += ' ${d.warnings.join(' ')}';
       }
     } catch (e) {
-      if (!_disposed && generation == _generation) {
-        state = MenuState.failed;
-        message = e is MenuFailure ? e.message : '未能讀取菜單，請重試。';
-      }
+      if (!_current(generation)) return;
+      state = MenuState.failed;
+      message = e is MenuFailure ? e.message : '未能讀取菜單，請重試。';
     }
     _notify();
   }
 
-  void search(String value, {bool fromSpeech = false}) {
-    query = fromSpeech ? menuQueryFromSpeech(value) : value;
+  void _setQuery(String value) {
+    query = value;
     section = null;
+  }
+
+  void search(String value) {
+    _setQuery(value);
     _notify();
   }
 
@@ -96,64 +107,55 @@ class MenuReadingController extends ChangeNotifier {
   Future<String?> listen({bool allowNetwork = false}) async {
     if (!canSearch) return null;
     final generation = ++_generation;
-    state = MenuState.preparing;
-    voiceReadout = null;
-    rawTranscript = '';
-    partial = '';
-    message = '正在準備咪高峰，震動後請講出想食的菜式。';
-    _notify();
+    _clearSpeech();
+    _report(MenuState.preparing, _speechPreparing);
     try {
       final response = await reader.listen(
         allowNetwork: allowNetwork,
         onPhase: (phase) {
-          if (_disposed || generation != _generation) return;
-          state = switch (phase) {
-            MenuSpeechPhase.preparing => MenuState.preparing,
-            MenuSpeechPhase.listening => MenuState.listening,
-            MenuSpeechPhase.finishing => MenuState.finishing,
+          if (!_current(generation)) return;
+          final (nextState, nextMessage) = switch (phase) {
+            MenuSpeechPhase.preparing => (
+              MenuState.preparing,
+              _speechPreparing,
+            ),
+            MenuSpeechPhase.listening => (
+              MenuState.listening,
+              '正在聆聽，講完稍停便會自動搜尋。',
+            ),
+            MenuSpeechPhase.finishing => (MenuState.finishing, '收音完成，正在整理語音。'),
           };
-          message = switch (phase) {
-            MenuSpeechPhase.preparing => '正在準備咪高峰，震動後請講出想食的菜式。',
-            MenuSpeechPhase.listening => '正在聆聽，講完稍停便會自動搜尋。',
-            MenuSpeechPhase.finishing => '收音完成，正在整理語音。',
-          };
-          _notify();
+          _report(nextState, nextMessage);
         },
         onPartial: (s) {
-          if (!_disposed && generation == _generation) {
-            if (s.trim().isNotEmpty) partial = s;
-            _notify();
-          }
+          if (!_current(generation) || s.trim().isEmpty) return;
+          partial = s;
+          _notify();
         },
       );
-      if (_disposed || generation != _generation) return null;
-      state = MenuState.result;
+      if (!_current(generation)) return null;
       if (response.outcome == MenuSpeechOutcome.cancelled) {
         partial = '';
-        message = '已取消收音。可用文字搜尋，或重新啟動語音搜尋。';
-        _notify();
+        _report(MenuState.result, '已取消收音。可用文字搜尋，或重新啟動語音搜尋。');
         return null;
       }
-      final text = response.text;
-      rawTranscript = text;
-      if (text.trim().isEmpty) {
-        message = '未收到可用語音，請重試或輸入菜式。';
-        voiceReadout = message;
-        _notify();
-        return null;
-      }
-      search(text, fromSpeech: true);
-      message = '聽到：$text。搜尋：$query。';
-      voiceReadout = searchReadout;
-      _notify();
-      return query;
+      rawTranscript = response.text;
+      final hasSpeech = rawTranscript.trim().isNotEmpty;
+      if (hasSpeech) _setQuery(menuQueryFromSpeech(rawTranscript));
+      final summary = hasSpeech
+          ? '聽到：$rawTranscript。搜尋：$query。'
+          : '未收到可用語音，請重試或輸入菜式。';
+      voiceReadout = hasSpeech ? searchReadout : summary;
+      _report(MenuState.result, summary);
+      return hasSpeech ? query : null;
     } catch (e) {
-      if (_disposed || generation != _generation) return null;
-      state = MenuState.result;
-      message = e is MenuFailure ? e.message : '語音輸入失敗，可用文字搜尋。';
-      _notify();
-      if (e is MenuFailure && e.code == 'offline_speech_unavailable') rethrow;
-      voiceReadout = message;
+      if (!_current(generation)) return null;
+      final failure = e is MenuFailure ? e.message : '語音輸入失敗，可用文字搜尋。';
+      final needsConsent =
+          e is MenuFailure && e.code == 'offline_speech_unavailable';
+      if (!needsConsent) voiceReadout = failure;
+      _report(MenuState.result, failure);
+      if (needsConsent) rethrow;
       return null;
     }
   }
@@ -170,10 +172,8 @@ class MenuReadingController extends ChangeNotifier {
     voiceReadout = null;
     partial = '';
     await reader.cancel();
-    if (_disposed || generation != _generation) return;
-    state = document == null ? MenuState.ready : MenuState.result;
-    message = '已取消操作。';
-    _notify();
+    if (!_current(generation)) return;
+    _report(document == null ? MenuState.ready : MenuState.result, '已取消操作。');
   }
 
   @override

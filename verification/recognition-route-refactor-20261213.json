@@ -1,0 +1,12 @@
+{
+  "sourceBaseline": "25cbbe0ba29ebd118aaf0da79e3395de26bdd881",
+  "scope": "Recognition diagnostics, speech warnings, fixed indoor route marks and operation state",
+  "appLibDiff": {"insertions": 143, "deletions": 246},
+  "checks": {
+    "flutter analyze --no-pub (4 changed Dart files)": "passed",
+    "flutter test --no-pub --dart-define=SCENE_DESCRIPTION_ENABLED=true --reporter expanded": {"passed": 735},
+    "flutter build ios --simulator --no-pub --dart-define=SCENE_DESCRIPTION_ENABLED=true": "passed with flutter_tts Swift Package Manager compatibility warning"
+  },
+  "regression": "Old analysis completed during a newer capture after pause and resume. The controller stayed busy and accepted only the new mark.",
+  "limitations": "Simulated camera callbacks. No physical iPhone, VoiceOver or Screen Curtain acceptance."
+}

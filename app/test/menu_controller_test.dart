@@ -8,6 +8,43 @@ import 'package:pathguide/menu/menu_reader.dart';
 import 'support/fake_menu.dart';
 
 void main() {
+  test('voice result publishes query and readout together', () async {
+    final reader = FakeMenuReader()..document = sampleMenu();
+    final c = MenuReadingController(reader);
+    await c.read(MenuImageSource.library);
+    c.selectSection('午餐');
+    final snapshots = <(String, String?, String?)>[];
+    c.addListener(() {
+      if (c.state == MenuState.result) {
+        snapshots.add((c.query, c.section, c.voiceReadout));
+      }
+    });
+    expect(await c.listen(), '牛腩飯');
+    expect(snapshots, hasLength(1));
+    expect(snapshots.single.$1, '牛腩飯');
+    expect(snapshots.single.$2, isNull);
+    expect(snapshots.single.$3, contains(r'$48'));
+    c.dispose();
+  });
+
+  test(
+    'cancelled OCR ignores a late native error without another update',
+    () async {
+      final wait = Completer<MenuDocument?>();
+      final reader = FakeMenuReader()..readFuture = wait.future;
+      final c = MenuReadingController(reader);
+      final job = c.read(MenuImageSource.camera);
+      await c.cancel();
+      var notifications = 0;
+      c.addListener(() => notifications++);
+      wait.completeError(const MenuFailure('late OCR error'));
+      await job;
+      expect(c.state, MenuState.ready);
+      expect(c.message, '已取消操作。');
+      expect(notifications, 0);
+      c.dispose();
+    },
+  );
   test('native speech cancellation restores text search and notifies without an old price', () async {
     final reader = FakeMenuReader()..document = sampleMenu();
     final c = MenuReadingController(reader);

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pathguide/tts/announcer.dart';
 import 'package:pathguide/tts/speech_coordinator.dart';
+import 'package:pathguide/vision/detection.dart';
 
 class Output implements Speaker {
   final words = <String>[];
@@ -31,6 +32,43 @@ class Output implements Speaker {
 
 Future<void> tick() => Future<void>.delayed(Duration.zero);
 void main() {
+  for (final alreadySpeaking in [true, false]) {
+    test(
+      'fresh object after navigation, interrupted=$alreadySpeaking',
+      () async {
+        final out = Output();
+        final voice = SpeechCoordinator(out);
+        var now = DateTime(2026);
+        final detector = Announcer(
+          speaker: voice.channel(SpeechChannel.environment),
+          clock: () => now,
+        );
+        const frame = [
+          Detection(id: 7, score: .95, cx: .5, cy: .5, w: .2, h: .2),
+        ];
+        if (alreadySpeaking) {
+          detector.onFrame(frame);
+          await tick();
+        }
+        final nav = voice.channel(SpeechChannel.navigation).speak('轉彎');
+        await tick();
+        if (!alreadySpeaking) detector.onFrame(frame);
+        await detector.lastSpeech;
+        expect(out.words.last, '轉彎');
+        out.finish();
+        await nav;
+        await tick();
+        expect(out.words.last, '轉彎');
+        now = now.add(const Duration(seconds: 1));
+        expect(detector.onFrame(frame), isNotNull);
+        await tick();
+        expect(out.words.last, '畫面中央，垃圾桶');
+        out.finish();
+        await detector.lastSpeech;
+        expect(detector.onFrame(frame), isNull);
+      },
+    );
+  }
   test('clearing scene status withdraws only that notice and cannot stop navigation', () async {
     final out = Output();
     final voice = SpeechCoordinator(out);

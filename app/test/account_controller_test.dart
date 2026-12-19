@@ -84,6 +84,23 @@ void main() {
     expect(f.cache.contact, isNull);
     expect(f.repository.contacts, isEmpty);
   });
+  test('a failed save releases the busy state and allows retry', () async {
+    await login();
+    final controller = f.controller;
+    final wait = f.repository.saveWait = Completer<void>();
+    final saving = controller.saveContact(sampleContact);
+    expect(controller.busy, isTrue);
+    expect(await controller.saveContact(sampleContact), isFalse);
+    wait.completeError(const AccountFailure('offline', '未能儲存'));
+    expect(await saving, isFalse);
+    expect(controller.busy, isFalse);
+    expect(controller.message, '未能儲存');
+    expect(f.cache.contact, isNull);
+    f.repository.saveWait = null;
+    expect(await controller.saveContact(sampleContact), isTrue);
+    expect(controller.canCallContact, isTrue);
+  });
+
   test('sign-out clears contact and account information', () async {
     await login();
     await f.controller.saveContact(sampleContact);
@@ -102,7 +119,7 @@ void main() {
       f.auth.switchTo(bob);
       await accountTick();
       f.repository.saveWait!.complete();
-      await pending;
+      expect(await pending, isFalse);
       await accountTick();
       expect(f.controller.identity?.uid, 'bob');
       expect(f.controller.contact, isNull);

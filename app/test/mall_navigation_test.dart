@@ -63,6 +63,66 @@ class Replay {
 
 void main() {
   test(
+    'retry after a fork times out without repeating the old turn and recovers',
+    () {
+      final f = MallFork();
+      final r = Replay(f)..toFork();
+      r.navigation.seekPosition(now: r.now, restartCamera: true);
+      for (var i = 1; i <= 30; i++) {
+        r.see(null, 6);
+        expect(
+          r.navigation.cue.kind,
+          i < 12 ? MallCueKind.seeking : MallCueKind.lost,
+        );
+        expect(r.navigation.cue.direction, isNull);
+        expect(r.navigation.cue.landmark, 'KFC 分叉');
+      }
+      r.see(f.corridor.endViewId, 6);
+      expect(r.navigation.cue.kind, MallCueKind.lost);
+      r.see(f.corridor.endViewId, 6);
+      expect(r.navigation.cue.kind, MallCueKind.turn);
+      expect(r.navigation.cue.direction, MallDirection.right);
+    },
+  );
+
+  test(
+    'unconfirmed start offers help once per search and still needs two matches',
+    () {
+      final fork = MallFork();
+      final r = Replay(fork);
+      r.navigation.seekPosition(now: r.now);
+      for (var i = 0; i < 30; i++) {
+        r.see(null, 0);
+        expect(
+          r.navigation.cue.kind,
+          i < 11 ? MallCueKind.seeking : MallCueKind.alignmentHelp,
+        );
+      }
+      expect(r.navigation.lastConfirmed, isNull);
+      r.navigation.seekPosition(now: r.now);
+      r.see(fork.start.viewId, 0);
+      expect(r.navigation.cue.kind, MallCueKind.seeking);
+      r.see(fork.start.viewId, 0);
+      expect(r.navigation.cue.kind, MallCueKind.located);
+    },
+  );
+
+  test('recovering a straight start announces confirmation without inventing a turn', () {
+    final f = MallFork();
+    final r = Replay(f);
+    r.see(f.start.viewId, 0);
+    r.see(f.start.viewId, 0);
+    r.now += const Duration(seconds: 7);
+    r.navigation.tick(r.now);
+    expect(r.navigation.cue.kind, MallCueKind.lost);
+    r.see(f.start.viewId, 0);
+    expect(r.navigation.cue.kind, MallCueKind.lost);
+    r.see(f.start.viewId, 0);
+    expect(r.navigation.cue.kind, MallCueKind.recovered);
+    expect(r.navigation.cue.landmark, '萬寧');
+    expect(r.navigation.cue.direction, isNull);
+  });
+  test(
     'looking into a branch preserves position, but walking in can reroute',
     () {
       final fork = MallFork(alternateRoute: true);

@@ -1,0 +1,20 @@
+{
+  "dateHongKong": "2026-12-13",
+  "baseCommit": "1f05d5e10de6b67424e5de9bae28a12725bc04d4",
+  "summary": "共用語音結果發布、分類選項與朗讀狀態；保留原有線上語音同意流程及提示內容。",
+  "netProductionLinesRemoved": 17,
+  "testLinesAdded": 76,
+  "regressions": [
+    "分類及全部兩種選項的選取狀態及結果數量",
+    "App 朗讀期間停止可用，停止後回到不可用"
+  ],
+  "checks": {
+    "flutterAnalyzeChangedFiles": 3,
+    "menuAndOcrTests": 54,
+    "flutterTestsWithSceneDescriptionEnabled": 745,
+    "iOSSimulatorBuild": "passed"
+  },
+  "limitations": [
+    "未裝上 iPhone，實際收音、聽感及 VoiceOver 待真人驗收。"
+  ]
+}

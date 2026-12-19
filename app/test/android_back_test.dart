@@ -37,7 +37,7 @@ void main() {
     t,
   ) async {
     await _openApp(t);
-    await t.tap(find.text('設定與使用教學'));
+    await t.tap(find.byTooltip('設定與使用教學'));
     await t.pumpAndSettle();
     await t.ensureVisible(find.text('開發測試'));
     await t.tap(find.text('開發測試'));
@@ -59,7 +59,7 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('略過說明'));
     await t.pumpAndSettle();
-    expect(find.text('拍攝或選取一張照片。'), findsOneWidget);
+    expect(find.textContaining('拍攝或選取一張照片。'), findsOneWidget);
 
     expect(await _systemBack(t), isTrue);
     expect(find.text(_homeHint), findsOneWidget);
@@ -72,7 +72,14 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('略過說明'));
     await t.pumpAndSettle();
+    expect(find.text('戶外導航'), findsOneWidget);
+
+    await t.tap(find.text('戶外導航'));
+    await t.pumpAndSettle();
     expect(find.text('搜尋目的地'), findsOneWidget);
+
+    expect(await _systemBack(t), isTrue);
+    expect(find.text('戶外導航'), findsOneWidget);
 
     expect(await _systemBack(t), isTrue);
     expect(find.text(_homeHint), findsOneWidget);

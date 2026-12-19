@@ -1,0 +1,24 @@
+{
+  "dateHongKong": "2026-12-13",
+  "scope": "Review ambiguous detached price markings without assigning a dish price",
+  "checks": {
+    "menu_document, menu_ui, menu_controller and menu_reader tests": 50
+  },
+  "integratedWorkspace": "Outdoor facing, menu prices, local feedback, recognition and mall retry tested together",
+  "integratedChecks": {
+    "flutter analyze --no-pub": "passed",
+    "flutter test --no-pub --dart-define=SCENE_DESCRIPTION_ENABLED=true --reporter expanded": {
+      "passed": 719,
+      "skipped": 0
+    },
+    "flutter build ios --simulator --no-pub --dart-define=SCENE_DESCRIPTION_ENABLED=true": "passed with flutter_tts Swift Package Manager compatibility warning"
+  },
+  "syntheticCoverage": [
+    "Multiple detached prices in one or more boxes cannot silently become the dish price.",
+    "Low-confidence prices affect the dish warning. A labelled control reads uncertain markings with a warning."
+  ],
+  "limitations": [
+    "No physical device installation, human VoiceOver or field acceptance.",
+    "Synthetic OCR layout tests do not measure real menu recognition accuracy."
+  ]
+}

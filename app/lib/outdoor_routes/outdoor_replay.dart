@@ -4,6 +4,8 @@ import '../navigation/navigation_models.dart';
 import '../navigation/route_progress.dart';
 import 'outdoor_track.dart';
 
+enum OutdoorFacing { left, right, opposite, aligned }
+
 enum OutdoorReplayState {
   waiting,
   wrongStart,
@@ -30,11 +32,11 @@ class OutdoorReplay {
     }
     for (final mark in track.marks) {
       final anchor = geometry.cumulative[mark.pointIndex];
-      final candidates = geometry
+      final match = geometry
           .projections(mark.point.coordinate)
           .where((p) => (p.along - anchor).abs() <= outdoorAccuracy)
-          .toList();
-      _marks.add((mark: mark, along: candidates.firstOrNull?.along ?? anchor));
+          .firstOrNull;
+      _marks.add((mark: mark, along: match?.along ?? anchor));
     }
     for (var i = 1; i < geometry.points.length - 1; i++) {
       final along = geometry.cumulative[i];
@@ -66,8 +68,8 @@ class OutdoorReplay {
   final _spokenMarks = <OutdoorMark>{};
   OutdoorReplayState state = OutdoorReplayState.waiting;
   bool _started = false;
-  Coordinate? _startObservation;
-  double _startAccuracy = 0, along = 0;
+  LocationFix? _startObservation;
+  double along = 0;
   DateTime? _lastSample, _lastProgress;
   Duration? _lastFixAt;
   LocationFix? _motionAnchor;
@@ -98,6 +100,53 @@ class OutdoorReplay {
   OutdoorPoint get _start => _track.segments.single.first;
   OutdoorPoint get _end => _track.segments.single.last;
 
+  // Direction of the recorded departure, independent of the phone's facing.
+  late final double? _departure = _departureBearing();
+  bool _stationaryAtStart = false;
+  bool get hasDepartureBearing => _departure != null;
+
+  double? _departureBearing() {
+    final points = _track.segments.single;
+    if (_start.accuracy > 8) return null;
+    double? first;
+    for (var i = 1; i < points.length && geometry.cumulative[i] <= 30; i++) {
+      final from = points[i - 1], to = points[i];
+      if (to.accuracy > 8 || from.coordinate.distanceTo(to.coordinate) < 3) {
+        return null;
+      }
+      final leg = outdoorBearing(from.coordinate, to.coordinate);
+      first ??= leg;
+      if (outdoorTurn(first, leg).abs() > 25) return null;
+      final span = _start.coordinate.distanceTo(to.coordinate);
+      if (i >= 2 &&
+          span >= math.max(12, 1.5 * (_start.accuracy + to.accuracy))) {
+        return outdoorBearing(_start.coordinate, to.coordinate);
+      }
+    }
+    return null;
+  }
+
+  bool canCheckFacing(Duration now) =>
+      state == OutdoorReplayState.checkingDirection &&
+      _stationaryAtStart &&
+      _departure != null &&
+      _lastFixAt != null &&
+      now - _lastFixAt! <= outdoorFixAge;
+
+  OutdoorFacing? startFacing(double heading, Duration now) {
+    if (!canCheckFacing(now) ||
+        !heading.isFinite ||
+        heading < 0 ||
+        heading >= 360) {
+      return null;
+    }
+    final delta = outdoorTurn(heading, _departure!);
+    if (delta.abs() <= 20) return OutdoorFacing.aligned;
+    if (delta.abs() >= 160) return OutdoorFacing.opposite;
+    if (delta.abs() < 35 || delta.abs() > 145) return null;
+    return delta > 0 ? OutdoorFacing.right : OutdoorFacing.left;
+  }
+
   ({int metres, bool left})? nextTurn;
   int? _currentTurn;
   List<OutdoorMark> nearbyMarks = const [];
@@ -106,6 +155,7 @@ class OutdoorReplay {
   void suspend(OutdoorReplayState reason) {
     if (state == OutdoorReplayState.arrived) return;
     state = reason;
+    _stationaryAtStart = false;
     _startObservation = null;
     _motionAnchor = null;
     _lastFixAt = null;
@@ -154,8 +204,8 @@ class OutdoorReplay {
         fix.accuracy + math.max(_start.accuracy, _end.accuracy) * 0.4;
     final nearTrack = math.max(8, uncertainty + 3);
     if (!_started) {
-      if (_startObservation == null &&
-          fix.coordinate.distanceTo(_start.coordinate) > nearTrack) {
+      final startDistance = fix.coordinate.distanceTo(_start.coordinate);
+      if (_startObservation == null && startDistance > nearTrack) {
         suspend(OutdoorReplayState.wrongStart);
         return;
       }
@@ -167,23 +217,28 @@ class OutdoorReplay {
         suspend(OutdoorReplayState.ambiguous);
         return;
       }
-      _startObservation ??= fix.coordinate;
-      _startAccuracy = state == OutdoorReplayState.checkingDirection
-          ? _startAccuracy
-          : fix.accuracy;
+      final origin = _startObservation ??= fix;
       state = OutdoorReplayState.checkingDirection;
-      final movement = _startObservation!.distanceTo(fix.coordinate);
+      _stationaryAtStart =
+          fix.accuracy <= 8 &&
+          startDistance <= 6 &&
+          (fix.speed == null ||
+              (validOutdoorSpeed(fix.speed!) && fix.speed! <= 0.3));
+      final movement = origin.coordinate.distanceTo(fix.coordinate);
       final course =
           _walkingCourse(fix) ??
-          (movement >= math.max(5, (_startAccuracy + fix.accuracy) * 0.75)
-              ? outdoorBearing(_startObservation!, fix.coordinate)
+          (movement >= math.max(5, (origin.accuracy + fix.accuracy) * 0.75)
+              ? outdoorBearing(origin.coordinate, fix.coordinate)
               : null);
       final firstLeg = geometry.cumulative.indexWhere((value) => value >= 8);
       final startBearing = outdoorBearing(
         _start.coordinate,
         geometry.points[firstLeg == -1 ? 1 : firstLeg],
       );
-      if (course != null && outdoorTurn(startBearing, course).abs() > 105) {
+      final deviation = course == null
+          ? null
+          : outdoorTurn(startBearing, course).abs();
+      if (deviation != null && deviation > 105) {
         suspend(OutdoorReplayState.reverse);
         return;
       }
@@ -191,11 +246,10 @@ class OutdoorReplay {
         suspend(OutdoorReplayState.wrongStart);
         return;
       }
-      if (course == null ||
-          outdoorTurn(startBearing, course).abs() > 55 ||
+      if (deviation == null ||
+          deviation > 55 ||
           movement < math.max(4, fix.accuracy * 0.7) ||
-          best.along < 5 ||
-          best.along > 26) {
+          best.along < 5) {
         return;
       }
       _started = true;
@@ -245,9 +299,7 @@ class OutdoorReplay {
       if (motion == null || displaced) _motionAnchor = fix;
     }
 
-    final regained =
-        state != OutdoorReplayState.following &&
-        state != OutdoorReplayState.nearEnd;
+    final regained = !positionMatched;
     _motionAnchor ??= fix;
     _lastProgress = sample;
     along = math.max(along, best.along);
@@ -284,7 +336,7 @@ class OutdoorReplay {
     if (state == OutdoorReplayState.following) {
       for (var i = 0; i < _turns.length; i++) {
         final turn = _turns[i];
-        final distance = turn.along - math.max(along, matched);
+        final distance = turn.along - along;
         if (distance >= 0 &&
             distance <= 18 &&
             (active == i || !_spokenTurns.contains(i))) {

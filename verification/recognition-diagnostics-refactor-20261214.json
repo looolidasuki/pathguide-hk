@@ -1,0 +1,21 @@
+{
+  "dateHongKong": "2026-12-14",
+  "baseCommit": "135fc2ee668652bd85fd4e216685b3ff9991390c",
+  "summary": "分離辨識開發工具，為可選取的診斷欄位分配獨立的捲動狀態。",
+  "netProductionLinesRemoved": 10,
+  "netTestLinesAdded": 31,
+  "regressions": [
+    "精簡前模擬無效偵測詳情重現 ScrollPosition.restoreScrollOffset 型別錯誤。修正後分析幀、錯誤及無效原因顯示正常，相機只啟動一次。"
+  ],
+  "checks": {
+    "scopedTestsBeforePassed": 60,
+    "scopedTestsBeforeFailed": 1,
+    "scopedTestsAfterPassed": 61,
+    "flutterAnalyzeTrackedDartFiles": 206,
+    "flutterTestsWithSceneDescriptionEnabled": 758,
+    "iOSSimulatorBuild": "passed"
+  },
+  "limitations": [
+    "未在 iPhone 上驗收相機和 VoiceOver。"
+  ]
+}

@@ -36,6 +36,11 @@ final class AVRouteCaptureDriver: RouteCaptureDriving {
   var previewSession: AVCaptureSession? { captureSession }
   private let frames = DispatchQueue(label: "hk.pathguide.route-camera.frames")
   private var receiver: RouteFrameReceiver?
+  private let preset: AVCaptureSession.Preset
+
+  init(preset: AVCaptureSession.Preset = .hd1280x720) {
+    self.preset = preset
+  }
 
   func start(frame: @escaping (CVPixelBuffer, CMTime, CMTime?) -> Void) throws -> Bool {
     try configure(frame: frame)
@@ -48,7 +53,7 @@ final class AVRouteCaptureDriver: RouteCaptureDriving {
     defer { captureSession.commitConfiguration() }
     for output in captureSession.outputs { captureSession.removeOutput(output) }
     for input in captureSession.inputs { captureSession.removeInput(input) }
-    captureSession.sessionPreset = .hd1280x720
+    captureSession.sessionPreset = captureSession.canSetSessionPreset(preset) ? preset : .hd1280x720
     guard let camera = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back) else {
       throw RouteCameraError.unavailable
     }

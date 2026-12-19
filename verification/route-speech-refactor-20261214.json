@@ -1,0 +1,20 @@
+{
+  "dateHongKong": "2026-12-14",
+  "baseCommit": "b564af697c2ae563e6db7edd6b0291a2db9a96dc",
+  "summary": "共用路線語音輸出及過期提示檢查，保留各頁面播報條件。",
+  "netProductionLinesRemoved": 10,
+  "netTestLinesAdded": 38,
+  "regressions": [
+    "延遲停止語音期間收到新 GPS 定位，只讀出定位成功，舊等候提示不會重播。"
+  ],
+  "checks": {
+    "scopedTestsBefore": 67,
+    "scopedTestsAfter": 67,
+    "flutterAnalyzeTrackedDartFiles": 205,
+    "flutterTestsWithSceneDescriptionEnabled": 757,
+    "iOSSimulatorBuild": "passed"
+  },
+  "limitations": [
+    "尚未驗收 iPhone VoiceOver、真機語音中斷及商場和戶外實地導航。"
+  ]
+}

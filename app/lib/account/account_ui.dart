@@ -17,6 +17,33 @@ class AccountScope extends InheritedNotifier<AccountController> {
       context.dependOnInheritedWidgetOfExactType<AccountScope>()!.notifier!;
 }
 
+class ContactDialButton extends StatelessWidget {
+  const ContactDialButton({
+    super.key,
+    required this.contact,
+    required this.buttonKey,
+    required this.onPressed,
+  });
+  final EmergencyContact contact;
+  final Key buttonKey;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label: context.tr('聯絡 ${contact.name}，電話 ${contact.phone}，開啟系統撥號'),
+    button: true,
+    enabled: onPressed != null,
+    excludeSemantics: true,
+    onTap: onPressed,
+    child: FilledButton.icon(
+      key: buttonKey,
+      onPressed: onPressed,
+      icon: const Icon(Icons.phone_outlined),
+      label: AppText('聯絡 ${contact.name}'),
+    ),
+  );
+}
+
 class AccountEntry extends StatelessWidget {
   const AccountEntry({super.key, required this.onManage});
   final VoidCallback onManage;
@@ -28,18 +55,10 @@ class AccountEntry extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (contact != null && !account.deletionPending) ...[
-          Semantics(
-            label: context.tr('聯絡 ${contact.name}，電話 ${contact.phone}，開啟系統撥號'),
-            button: true,
-            enabled: account.canCallContact,
-            excludeSemantics: true,
-            onTap: account.canCallContact ? account.callContact : null,
-            child: FilledButton.icon(
-              key: const ValueKey('call-emergency-contact'),
-              onPressed: account.canCallContact ? account.callContact : null,
-              icon: const Icon(Icons.phone_outlined),
-              label: AppText('聯絡 ${contact.name}'),
-            ),
+          ContactDialButton(
+            contact: contact,
+            buttonKey: const ValueKey('call-emergency-contact'),
+            onPressed: account.canCallContact ? account.callContact : null,
           ),
           const SizedBox(height: 8),
           if (account.message?.contains('撥號') ?? false)

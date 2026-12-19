@@ -1,0 +1,18 @@
+{
+  "date": "2026-12-04",
+  "sourceBaseline": "6059f4c",
+  "verification": {
+    "flutter analyze --no-pub": "passed",
+    "flutter test --no-pub --concurrency=2": {
+      "passed": 671,
+      "skipped": 7
+    },
+    "flutter build ios --simulator --no-pub": "passed"
+  },
+  "covered": [
+    "The home screen has exactly three task cards. Settings and help is reachable from a labeled header button. Home does not start the camera.",
+    "The navigation hub groups outdoor and indoor actions under accessibility headings and uses one shared My routes entry. The five actions are usable in Chinese and English at 320 × 568 with double text size.",
+    "Read text and menu prices can use the same photograph. Account, help and developer tools are reachable through Settings."
+  ],
+  "deviceAcceptance": "pending installation and VoiceOver navigation on an iPhone"
+}

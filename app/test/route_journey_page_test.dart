@@ -1,27 +1,26 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/services.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
-
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pathguide/navigation/navigation_hub_page.dart';
+import 'package:pathguide/route_memory/cross_floor_contract.dart';
 import 'package:pathguide/route_memory/encrypted_route_store.dart';
-import 'package:pathguide/route_memory/recorded_route_controller.dart';
 import 'package:pathguide/route_memory/route_audio_note_dialog.dart';
-import 'package:pathguide/route_memory/route_journey_page.dart';
 import 'package:pathguide/route_memory/route_localizer.dart';
 import 'package:pathguide/route_memory/route_observation_source.dart';
 import 'package:pathguide/route_memory/route_package.dart';
-import 'package:pathguide/route_memory/cross_floor_contract.dart';
 import 'package:pathguide/settings/app_settings.dart';
 import 'package:pathguide/ui/app_theme.dart';
 
-import 'route_record_replay_test.dart' show Vault;
 import 'captured_route_store_test.dart' show capturedDocument, capturedMedia;
+import 'legacy/recorded_route_controller.dart';
+import 'legacy/route_journey_page.dart';
 import 'route_camera_fixture.dart';
+import 'route_record_replay_test.dart' show Vault;
 import 'support/route_audio_fixture.dart';
 
 void main() {
@@ -1094,7 +1093,7 @@ void main() {
   });
   for (final language in AppLanguage.values) {
     testWidgets(
-      '${language.name} hub has three clear actions at double text size',
+      '${language.name} navigation menus are usable at double text size',
       (t) async {
         t.view.physicalSize = const Size(320, 568);
         t.view.devicePixelRatio = 1;
@@ -1102,36 +1101,65 @@ void main() {
         addTearDown(t.view.resetPhysicalSize);
         addTearDown(t.view.resetDevicePixelRatio);
         addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
-        var search = 0, library = 0, record = 0;
-        await t.pumpWidget(
-          MaterialApp(
-            theme: buildAppTheme(),
-            home: Scaffold(
-              body: NavigationHubPage(
-                settings: AppSettings.memory(language: language),
-                onSearch: () => search++,
-                onLibrary: () => library++,
-                onRecord: () => record++,
-                onBack: () {},
-              ),
-            ),
-          ),
+        final semantics = t.ensureSemantics();
+        final settings = AppSettings.memory(language: language);
+        final tapped = <String>[];
+        Widget frame(Widget page) => MaterialApp(
+          theme: buildAppTheme(),
+          home: Scaffold(body: page),
         );
-        for (final label
-            in language == AppLanguage.chinese
-                ? ['搜尋目的地', '我的路線', '錄製新路線']
-                : ['Search destination', 'My routes', 'Record new route']) {
+        String label(String zh, String en) =>
+            language == AppLanguage.chinese ? zh : en;
+
+        Future<void> tapAction(String zh, String en) async {
+          final target = find.widgetWithText(FilledButton, label(zh, en));
           await t.scrollUntilVisible(
-            find.text(label),
+            target,
             150,
             scrollable: find.byType(Scrollable).first,
           );
-          await t.ensureVisible(find.text(label));
+          await t.ensureVisible(target);
           await t.pumpAndSettle();
-          await t.tap(find.text(label));
+          await t.tap(target);
         }
-        expect([search, library, record], [1, 1, 1]);
+
+        await t.pumpWidget(
+          frame(
+            NavigationHubPage(
+              settings: settings,
+              onOutdoor: () => tapped.add('outdoor'),
+              onIndoor: () => tapped.add('indoor'),
+              onBack: () {},
+            ),
+          ),
+        );
+        expect(
+          t
+              .getSemantics(find.text(label('路線導航', 'Navigation')))
+              .flagsCollection
+              .isHeader,
+          isTrue,
+        );
+        await tapAction('戶外導航', 'Outdoor navigation');
+        await tapAction('室內導航', 'Indoor navigation');
+
+        await t.pumpWidget(
+          frame(
+            OutdoorNavigationHubPage(
+              settings: settings,
+              onSearch: () => tapped.add('search'),
+              onRecord: () => tapped.add('record'),
+              onLibrary: () => tapped.add('library'),
+              onBack: () {},
+            ),
+          ),
+        );
+        await tapAction('搜尋目的地', 'Search destination');
+        await tapAction('錄製戶外路線', 'Record outdoor route');
+        await tapAction('已錄戶外路線', 'Recorded outdoor routes');
+        expect(tapped, ['outdoor', 'indoor', 'search', 'record', 'library']);
         expect(t.takeException(), isNull);
+        semantics.dispose();
         await t.pumpWidget(const SizedBox());
       },
     );
