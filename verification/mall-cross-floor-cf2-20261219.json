@@ -1,0 +1,48 @@
+{
+  "receiptType": "cf2-cross-floor-elevator-implementation",
+  "date": "2026-12-19",
+  "branch": "merge/upstream-1.12.2-32",
+  "tag": "v1.12.2+32-android-sync.6",
+  "appVersion": "1.12.2+32",
+  "previousBaseCommit": "f92761b",
+  "scope": [
+    "MallMap: MallLift, directed MallConnector (exitFacing, exitViewId, floorMarkers, blocked), unified turns validation, planRoute() cross-floor BFS, backward-compatible route() same-floor helper",
+    "RouteDocument: schemaVersion 11 for cross-floor mall maps while keeping same-floor maps at schemaVersion 10 and rejecting cross-floor payloads under schema 10",
+    "MallRecording: beginElevator(), finishElevator(), cancelElevator(), removeConnector(), verifyLiftConnection(), switchFloor(); unverified drafts cannot be saved",
+    "MallNavigation: enterLift, inLift, exitLiftChecking cues; boardLift() immediately clears previous-floor position and walking guidance; exitLift() requires both fresh post-exit visual exit landmark match (2 frames) and floor evidence (OCR floor markers or explicit confirmExitFloor); wrong floor transitions immediately to lost",
+    "UI: mall_page.dart, mall_guidance_page.dart, mall_record_page.dart, mall_widgets.dart wired for cross-floor search, recording, boarding, and exit verification"
+  ],
+  "verification": {
+    "overlayCheck": {
+      "status": "passed",
+      "readyItems": 142
+    },
+    "flutterAnalyze": {
+      "status": "passed",
+      "issues": 0
+    },
+    "flutterTest": {
+      "status": "passed",
+      "passed": 804,
+      "skipped": 9,
+      "failed": 0,
+      "newSuite": "app/test/mall_cross_floor_test.dart (5 tests)"
+    },
+    "pythonPytest": {
+      "status": "passed",
+      "passed": 511,
+      "skipped": 1,
+      "failed": 0
+    },
+    "androidDebugApk": {
+      "status": "built",
+      "path": "app/build/app/outputs/flutter-apk/app-debug.apk",
+      "bytes": 293481836,
+      "sha256": "75d5fffadbe537afc179c44e576bc8f525207c95c210709513137de9dcc03047"
+    }
+  },
+  "notVerified": [
+    "No physical device connected during this checkpoint",
+    "Real-device CF1 same-floor and CF2-CF4 cross-floor acceptance (iPhone + VoiceOver and Android + TalkBack) pending"
+  ]
+}

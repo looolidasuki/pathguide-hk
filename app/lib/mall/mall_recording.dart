@@ -77,14 +77,33 @@ class MallSavedMap {
   final Map<String, Uint8List> media;
 }
 
+/// Unverified elevator ride draft. Never participates in routing or saved maps
+/// until the companion verifies the actual destination floor and exit landmark.
+class MallElevatorDraft {
+  const MallElevatorDraft({
+    required this.sourceIncomingId,
+    required this.sourceNodeId,
+    required this.sourceFloorId,
+    required this.direction,
+    required this.lift,
+    this.plannedFloorLabel,
+  });
+
+  final String sourceIncomingId, sourceNodeId, sourceFloorId;
+  final MallDirection direction;
+  final MallLift lift;
+  final String? plannedFloorLabel;
+}
+
 /// A companion explicitly checks each pose, direction, arrival and connection.
 class MallRecording {
   MallRecording({
     required this.id,
     required this.name,
-    required this.floor,
+    required MallFloor floor,
     MallSavedMap? existing,
-  }) : baseRevision = existing?.revision ?? 0,
+  }) : _floor = floor,
+       baseRevision = existing?.revision ?? 0,
        _floors = {...?existing?.map.floors, floor.id: floor},
        _nodes = {...?existing?.map.nodes},
        _starts = {...?existing?.map.starts},
@@ -92,6 +111,8 @@ class MallRecording {
        _turns = {...?existing?.map.turns},
        _shops = {...?existing?.map.shops},
        _signs = {...?existing?.map.signs},
+       _lifts = {...?existing?.map.lifts},
+       _connectors = {...?existing?.map.connectors},
        _views = [...?existing?.views],
        _media = {...?existing?.media} {
     if ((existing != null &&
@@ -103,7 +124,7 @@ class MallRecording {
   }
 
   final String id, name;
-  final MallFloor floor;
+  MallFloor _floor;
   final int baseRevision;
   final Map<String, MallFloor> _floors;
   final Map<String, MallNode> _nodes;
@@ -112,6 +133,8 @@ class MallRecording {
   final Map<MallPassage, MallDirection> _turns;
   final Map<String, MallShop> _shops;
   final Map<String, MallSign> _signs;
+  final Map<String, MallLift> _lifts;
+  final Map<String, MallConnector> _connectors;
   final List<CapturedRouteView> _views;
   final Map<String, Uint8List> _media;
   final _pendingSigns = <String, MallSignDraft>{};
@@ -119,7 +142,14 @@ class MallRecording {
   String? _incomingId;
   MallDirection? _direction;
   MallCapture? _approach;
+  MallElevatorDraft? _pendingElevator;
 
+  MallFloor get floor => _floor;
+  Iterable<MallFloor> get floors => _floors.values;
+  Iterable<MallLift> get lifts => _lifts.values;
+  Iterable<MallConnector> get connectors => _connectors.values;
+  MallElevatorDraft? get pendingElevator => _pendingElevator;
+  bool get inElevator => _pendingElevator != null;
   String? get incomingId => _incomingId;
   MallDirection? get direction => _direction;
   bool get hasApproach => _approach != null;
@@ -136,7 +166,9 @@ class MallRecording {
   Map<String, Uint8List> get media => Map.unmodifiable(_media);
 
   MallNode? node(String incomingId) =>
-      _nodes[_starts[incomingId]?.nodeId ?? _segments[incomingId]?.toId];
+      _nodes[_starts[incomingId]?.nodeId ??
+          _segments[incomingId]?.toId ??
+          _connectors[incomingId]?.toNodeId];
 
   Map<String, ({String label, bool isStart})> get approaches => {
     for (final start in _starts.values)
@@ -145,6 +177,12 @@ class MallRecording {
     for (final segment in _segments.values)
       if (!segment.blocked && node(segment.id)?.floorId == floor.id)
         segment.id: (label: _nodes[segment.fromId]!.name, isStart: false),
+    for (final connector in _connectors.values)
+      if (!connector.blocked && node(connector.id)?.floorId == floor.id)
+        connector.id: (
+          label: '${_lifts[connector.liftId]!.name} · ${connector.exitFacing}',
+          isStart: true,
+        ),
   };
 
   static String newId() => newRouteToken();
@@ -194,7 +232,7 @@ class MallRecording {
     required MallCapture capture,
     String? existingNodeId,
   }) {
-    if (_direction != null || !MallMap.validLabel(facing)) {
+    if (_direction != null || _pendingElevator != null || !MallMap.validLabel(facing)) {
       throw const FormatException('Invalid start');
     }
     _ensureRoom(1);
@@ -212,7 +250,9 @@ class MallRecording {
   /// The companion returns to the physical point and aligns with this arrival
   /// before selecting it. Returning there never creates a reverse segment.
   void continueFrom(String incomingId) {
-    if (_direction != null || !approaches.containsKey(incomingId)) {
+    if (_direction != null ||
+        _pendingElevator != null ||
+        !approaches.containsKey(incomingId)) {
       throw const FormatException('Invalid arrival');
     }
     _incomingId = incomingId;
@@ -221,6 +261,7 @@ class MallRecording {
   Iterable<MallSegment> get connectionsToVerify => _segments.values.where(
     (edge) =>
         _direction == null &&
+        _pendingElevator == null &&
         !edge.blocked &&
         _incomingId != null &&
         edge.fromId == node(_incomingId!)?.id &&
@@ -234,13 +275,177 @@ class MallRecording {
     _turns[(incomingId: _incomingId!, outgoingId: outgoingId)] = direction;
   }
 
+  Iterable<MallConnector> get liftConnectionsToVerify =>
+      _connectors.values.where(
+        (connector) =>
+            _direction == null &&
+            _pendingElevator == null &&
+            !connector.blocked &&
+            _incomingId != null &&
+            !_connectors.containsKey(_incomingId) &&
+            connector.fromNodeId == node(_incomingId!)?.id &&
+            !_turns.containsKey((
+              incomingId: _incomingId!,
+              outgoingId: connector.id,
+            )),
+      );
+
+  void verifyLiftConnection(String connectorId, MallDirection direction) {
+    if (!liftConnectionsToVerify.any((c) => c.id == connectorId)) {
+      throw const FormatException('Invalid lift connection');
+    }
+    _turns[(incomingId: _incomingId!, outgoingId: connectorId)] = direction;
+  }
+
+  /// Begin recording a directed elevator transition from the current verified
+  /// position. Normal walking capture is suspended and source-floor live
+  /// arrival is cleared until the actual exit floor and landmark are verified.
+  MallElevatorDraft beginElevator({
+    required MallDirection direction,
+    String? existingLiftId,
+    String? newLiftName,
+    String? plannedFloorLabel,
+  }) {
+    final incoming = _incomingId;
+    if (incoming == null ||
+        _direction != null ||
+        _pendingElevator != null ||
+        _connectors.containsKey(incoming)) {
+      throw const FormatException('Choose a verified position before lift');
+    }
+    final from = node(incoming)!;
+    final MallLift lift;
+    if (existingLiftId != null) {
+      final found = _lifts[existingLiftId];
+      if (found == null) throw const FormatException('Unknown lift');
+      lift = found;
+    } else {
+      final trimmed = newLiftName?.trim() ?? '';
+      if (!MallMap.validLabel(trimmed)) {
+        throw const FormatException('Invalid lift name');
+      }
+      lift = MallLift(newId(), trimmed);
+    }
+    if (plannedFloorLabel != null &&
+        plannedFloorLabel.isNotEmpty &&
+        !MallMap.validLabel(plannedFloorLabel)) {
+      throw const FormatException('Invalid planned floor');
+    }
+    _ensureRoom(1);
+    final draft = MallElevatorDraft(
+      sourceIncomingId: incoming,
+      sourceNodeId: from.id,
+      sourceFloorId: from.floorId,
+      direction: direction,
+      lift: lift,
+      plannedFloorLabel: plannedFloorLabel,
+    );
+    _pendingElevator = draft;
+    _incomingId = null;
+    return draft;
+  }
+
+  /// Complete the elevator transition after exiting and verifying the actual
+  /// destination floor, exit fixed landmark photo, and facing direction.
+  MallConnector finishElevator({
+    required MallFloor actualFloor,
+    required String exitNodeName,
+    String? existingExitNodeId,
+    required String exitFacing,
+    required MallCapture exitCapture,
+    Iterable<String> floorMarkers = const [],
+  }) {
+    final pending = _pendingElevator;
+    if (pending == null) {
+      throw const FormatException('No pending elevator connection');
+    }
+    if (!MallMap.validLabel(actualFloor.label) ||
+        actualFloor.id == pending.sourceFloorId ||
+        !MallMap.validLabel(exitFacing)) {
+      throw const FormatException('Invalid elevator exit');
+    }
+    final markers = floorMarkers
+        .map((m) => m.trim())
+        .where((m) => m.isNotEmpty)
+        .toSet()
+        .toList();
+    if (markers.length > 8 || markers.any((m) => !MallMap.validLabel(m))) {
+      throw const FormatException('Invalid floor markers');
+    }
+    _ensureRoom(1);
+    final MallNode exitNode;
+    if (existingExitNodeId != null) {
+      final found = _nodes[existingExitNodeId];
+      if (found == null || found.floorId != actualFloor.id) {
+        throw const FormatException('Invalid elevator exit node');
+      }
+      exitNode = found;
+    } else {
+      if (!MallMap.validLabel(exitNodeName)) {
+        throw const FormatException('Invalid position');
+      }
+      exitNode = MallNode(newId(), actualFloor.id, exitNodeName);
+    }
+    final connector = MallConnector(
+      newId(),
+      pending.lift.id,
+      pending.sourceNodeId,
+      exitNode.id,
+      exitFacing,
+      newId(),
+      floorMarkers: markers,
+    );
+    final exitView = exitCapture.reference(connector.id, connector.exitViewId);
+    _ensureDistinct(exitView);
+
+    _floors[actualFloor.id] = actualFloor;
+    _lifts[pending.lift.id] = pending.lift;
+    _nodes[exitNode.id] = exitNode;
+    _connectors[connector.id] = connector;
+    _turns[(incomingId: pending.sourceIncomingId, outgoingId: connector.id)] =
+        pending.direction;
+    _attach(exitView, exitCapture);
+    _floor = actualFloor;
+    _incomingId = connector.id;
+    _pendingElevator = null;
+    return connector;
+  }
+
+  /// Discard an unverified or interrupted elevator ride draft.
+  void cancelElevator() {
+    _pendingElevator = null;
+  }
+
+  /// Remove a recorded elevator connector before saving (e.g. undo mistake).
+  void removeConnector(String connectorId) {
+    final removed = _connectors.remove(connectorId);
+    if (removed == null) return;
+    _turns.removeWhere(
+      (key, _) => key.incomingId == connectorId || key.outgoingId == connectorId,
+    );
+    _views.removeWhere((view) => view.viewId == removed.exitViewId);
+    if (_incomingId == connectorId) _incomingId = null;
+  }
+
+  void switchFloor(MallFloor targetFloor) {
+    if (_direction != null ||
+        _pendingElevator != null ||
+        !MallMap.validLabel(targetFloor.label)) {
+      throw const FormatException('Finish pending step before switching floor');
+    }
+    _floors[targetFloor.id] = targetFloor;
+    _floor = targetFloor;
+    _incomingId = null;
+  }
+
   void interruptCapture() {
     cancelSegment();
+    cancelElevator();
     _incomingId = null;
   }
 
   void beginSegment(MallDirection direction) {
-    if (_incomingId == null || _direction != null) {
+    if (_incomingId == null || _direction != null || _pendingElevator != null) {
       throw const FormatException('Choose a verified start or arrival');
     }
     _ensureRoom(2);
@@ -393,7 +598,9 @@ class MallRecording {
   }
 
   MallMap build() {
-    if (_direction != null || _pendingSigns.isNotEmpty) {
+    if (_direction != null ||
+        _pendingElevator != null ||
+        _pendingSigns.isNotEmpty) {
       throw const FormatException(
         'Finish or discard the pending segment and review signs',
       );
@@ -408,6 +615,8 @@ class MallRecording {
       turns: _turns,
       shops: _shops.values,
       signs: _signs.values,
+      lifts: _lifts.values,
+      connectors: _connectors.values,
     );
   }
 }

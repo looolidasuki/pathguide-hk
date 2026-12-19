@@ -148,7 +148,7 @@ iPhone 在位置確認有效時可按「播放錄音備註」。錄音可播完�
 
 <a id="mall-elevator-recording"></a>
 
-### 跨樓層錄路與升降機接駁（CF2 目標，尚待實作）
+### 跨樓層錄路與升降機接駁（CF2 工程實作已接本倉庫，待真機驗收）
 
 1. 同行者沿現有商場錄路流程到升降機入口，核對來源樓層、入口地標及行近來向；結束並保存當層步行段。選用已錄升降機或新增同一商場的設備身份，不能單靠設備名稱合併不同升降機。
 2. 乘𨋢時暫停普通沿路取樣及步行方向推進，撤回來源樓層的即時定位；預選目的樓層只是計劃。到出口後由同行者在現場核對實際樓層，拍攝出口固定地標及對應面向，補錄必要的樓層標示；確認後才完成該方向的升降機連接。
@@ -379,11 +379,11 @@ S0–S7 是長期功能領域及驗收索引，不是舊階段的強制執行順
 
 | 階段 | 工作 | 有證據的現況 | 完成標準 | 下一步／依賴 |
 |---|---|---|---|---|
-| S0 工程基線與版本保存 | 來源、模型、資料相容與回退 | 最後遠端裝機收據 1.12.2+32；本倉庫 Android 移植線最新 tag 為 `v1.12.2+32-android-sync.5`（已同步上游至 `c0c4698`，保留 F26 戶外實錄／商場同層搵舖移植及後端 Multi-Codebase＋回饋收件 API；最近真機覆蓋安裝為 `v1.12.1+31-android-sync.9`，Redmi／Android 16） | 來源、模型、相容資料及回退可追溯 | 核對 working tree、版本及相容性；下一步為 Android 1.12.2+32 真機裝機驗收 |
+| S0 工程基線與版本保存 | 來源、模型、資料相容與回退 | 最後遠端裝機收據 1.12.2+32；本倉庫 Android 移植線最新 tag 為 `v1.12.2+32-android-sync.6`（在 sync.5 上游 `c0c4698` 基礎上實作 CF2 商場跨樓層升降機接駁與 schema 11 相容儲存；最近真機覆蓋安裝為 `v1.12.1+31-android-sync.9`，Redmi／Android 16） | 來源、模型、相容資料及回退可追溯 | 核對 working tree、版本及相容性；下一步為 Android 1.12.2+32 真機裝機與 CF1／CF2 實地驗收 |
 | S1 App 核心功能 | 即時辨識、AI 智能閱讀、戶外、場景、讀屏 | 主開發分支有本機辨識／OCR；iPhone 試驗分支已接單一箭嘴及離線續讀；本倉庫 Android 線已接即時辨識、讀字／菜單、系統返回及戶外實錄（離線畫布）；動態距離及真機驗收未完成 | 驗內容、時效、取消、恢復、離線及讀屏 | 按可重現缺陷最小修正；完整共用服務整合待真機基準 |
 | S2 照片收集與人工覆核 | 同意、私人相片、標註及清理 | 覆核 API 和工作台已有本機合成驗證，功能預設關閉 | 權限、撤回、全圖覆蓋、修訂及獨立覆核可追溯 | 確認角色、部署及真人案例 |
 | S3 私人訓練與模型更新 | 快照、worker、比較、registry 及回退 | iPhone 開發分支及本倉庫 Android 線已有本機候選收集及覆核，補記憶及訓練閉環待接 | 相較共用模型或記憶補強有額外效益，預算、更新及回退可驗 | 先有核准資料及評估。付費 GPU 須有預算 |
-| S4 室內錄路與引導 | 同層商場定位、升降機接駁及出𨋢重定位 | 遠端同層已接（本倉庫 Android 線亦已移植 MobileNetV3 特徵＋計步／靜止感測，待真機驗收）；正式跨層未接 | [CF1–CF3](#fyp-cross-floor-delivery) 分段通過，位置未知即撤回方向 | CF1 → CF2 → CF3 |
+| S4 室內錄路與引導 | 同層商場定位、升降機接駁及出𨋢重定位 | 遠端同層已接；本倉庫已擴充 `MallMap`／`MallNavigation`／`MallRecording` 實作 CF2 有向升降機接駁（schema 11，保留 schema 10 相容）及出𨋢樓層＋地標雙證據核對，均待真機驗收 | [CF1–CF3](#fyp-cross-floor-delivery) 分段通過，位置未知即撤回方向 | CF1 → CF2 → CF3 實地驗收 |
 | S5 圖示與設施理解 | B11、牌面 OCR 與箭嘴配對 | B11 最後有證據到第 22 輪，存取待核，未入 App | 正式 run、獨立留集、匯出及手機任務均通過 | 先核原 run 與 checkpoint |
 | S6 限定場地整合驗收 | 戶外步行接駁、同層及 FYP 跨層 | 整趟實地驗收待做 | [CF4](#fyp-cross-floor-delivery) iPhone + VoiceOver 兩條跨層路線、失位及回歸通過 | CF1–CF3；不依賴動態測距、頭部避障及 Android 對齊 |
 | S7 場地與平台擴充 | 更多場地、複雜路網與平台 | 擴充能力待實作及驗證 | 各功能有資料、相容性及獨立任務證據 | S6 通過後逐項擴展 |
@@ -405,7 +405,7 @@ S0–S7 是長期功能領域及驗收索引，不是舊階段的強制執行順
 | F11 鳥瞰／S4 | 待實作 | 用精簡 `IndoorSceneFrame` 投影有效物件、地面、障礙、未知區 | F09–F10。驗方向、比例、未知顯示及停止可達 |
 | F12 近距離短路徑／S4 | 待實作 | 可靠地面／障礙投影局部佔用圖，在已觀測區找候選路線，失效即撤回 | F09–F11／D09。量度可通行寬度、落差、遮擋，轉角停定重掃 |
 | F13 拍牌與箭嘴／S5 | B11 未入 App。流程待接 | 主動取相 → B 圖示與 OCR → 同牌位置匹配，歧義時保留原文／重拍 | D05–D06。B 品質及手機相容，驗上箭嘴、文字歧義及拒答 |
-| F14 室內導航與商場路網／S4–S7 | 遠端同層已接，正式跨層未接 | 多地標、步行與相對位移融合、可信定位；擴充 `MallMap`／`MallNavigation`；跨層以有向 connector、實際樓層／出口／方向確認後重算，不復活固定路線 Controller 或共用戶外定位算法；AI 只輔助文字理解，不確認樓層或決定轉向 | B14／D09。[CF1–CF4](#fyp-cross-floor-delivery) 為交付門檻；驗失位撤回、兩個目的地及共用升降機 |
+| F14 室內導航與商場路網／S4–S7 | 同層已接；本倉庫已實作 CF2 有向升降機接駁與出𨋢雙證據核對（schema 11），待真機驗收 | 多地標、步行與相對位移融合、可信定位；擴充 `MallMap`／`MallNavigation`；跨層以有向 connector、實際樓層／出口／方向確認後重算，不復活固定路線 Controller 或共用戶外定位算法；AI 只輔助文字理解，不確認樓層或決定轉向 | B14／D09。[CF1–CF4](#fyp-cross-floor-delivery) 為交付門檻；驗失位撤回、兩個目的地及共用升降機 |
 | F15 扶手電梯方向與門推拉／S7 | 研究 | 同設備時序、幾何、入口標示及梯級運動交叉驗證。門推拉只讀可信標示 | D11。測相鄰設備、啟停、反射、移動及未知 |
 | F16 懸空／近身障礙／S7 | 研究 | 以可信深度、重力、通行範圍及相對運動判斷侵入情況 | D09／D11。驗頭部高度、細物、漏報、誤報及失效 |
 | F17 舊版固定路線／歷史 | 已退出日常導航 | 只保留相容資料、必要型別及安全回歸案例；核對引用後移除或隔離過時 UI／Controller（本倉庫保留 Android `RouteCameraPlugin`/`RouteLandmarkPlugin`/`RouteNoteAudioPlugin` 供商場與戶外錄音共用） | B15。不可破壞已存資料；舊合成測試不等於新跨層驗收 |
@@ -603,3 +603,5 @@ S0–S7 是長期功能領域及驗收索引，不是舊階段的強制執行順
 2026-12-04本倉庫 Android 移植補齊（tag v1.12.2+32-android-sync.3，分支 `merge/upstream-1.12.2-32`，非上游版本）：補齊上游原為 iOS-only 的兩大功能。① F26 戶外實錄軌跡與地圖：`NavigationPlugin.kt` 分離無需 Maps Key 的定位就緒檢查，`startLocation(recordedTrack: true)` 主動請求精確定位並以 `minDistance=0` 連續推送 `sampledAtMillis` 與 API 26+ `speed`/`speedAccuracy`；`OutdoorRecordingMap` 為 Android 新增免 API Key 的離線 `CustomPaint` 軌跡／精度圈／路標畫布；`OutdoorReplayPage` 開放 Android 即時辨識相機。② 商場同層搵舖（schema 10）：`AndroidManifest.xml` 加入 `ACTIVITY_RECOGNITION`；新增純 Kotlin `MallStillnessWindow.kt`（與 iOS 等價 0.04G／0.1 rad/s／1.5s 靜止窗口）與 `MallStillnessWindowTest.kt`（2 條 JVM 測試）；`RouteCameraPlugin.kt` 實作 `RouteWalkingSamples` 輸出 `walkingStatus`/`walkingSteps`/`stationaryHostSeconds`；`RouteLandmarkPlugin.kt` 支援 `includeText=false` 跳過非必要 OCR；`MallPreview` 改用跨平台 `routeCameraPreview()`；`AppShell` 對 Android 開放戶外實錄與商場搵舖入口。新增 `app/test/outdoor_and_mall_android_test.dart`（4 條），overlay 腳本新增第 18 節（`-Check` 142 項就緒，預設 `SourceRef` → `v1.12.2+32-android-sync.3`），`tests/test_android_overlay.py` 增至 67 項。門禁：analyze 0、Flutter 710（7 跳過）、JVM 10、pytest 511（1 跳過）、Android debug APK 構建成功；收據 [app-1.12.2+32-android-sync.3](../verification/app-1.12.2+32-android-sync.3.json)。**未做**：未連 Android 真機，戶外 GPS 實錄／離線畫布、商場計步／靜止判定、MobileNetV3 商場比對閾值及 TalkBack 均待真機實地驗收。
 
 2026-12-19本倉庫再跟進上游（tag v1.12.2+32-android-sync.5，分支 `merge/upstream-1.12.2-32`，非上游版本）：以三方合併套用上游 `f9663bb`→`c0c4698`（52 個提交、186 個檔案：首頁 3 入口＋導航 2 入口重整、3 秒影格新鮮度＋`VisionPlugin.kt` `observedAtMs`、即時辨識「問一下」、1 米內深度表面提示、商場步行狀態異常暫停、舊版固定路線移入 `app/test/legacy/`、PR #21 規格更新；`backend/` 0 變動）。解決 13 個衝突檔（10 程式＋3 文件），同步修正：① `app_shell.dart` `_systemBack()` 補齊 `AppSection.outdoorMenu` 逐層返回；② `task_introduction.dart` 對 Android 開放導航雙入口說明；③ `demo_page.dart`／`recognition_diagnostics.dart` 統一 `dailyDetections`（行人 0.80）與 `_drawThreshold`、`part` 指令移至宣告前；④ `captured_route_store_test.dart`／`route_learning_store_test.dart` 修正 Windows 路徑末段與 symlink 權限守衛；⑤ 更新 `android_back_test.dart`、`outdoor_and_mall_android_test.dart` 與 `apply_android_overlay.ps1`（`-Check` 142 項全就緒，預設 `SourceRef` → `v1.12.2+32-android-sync.5`）。門禁：analyze 0、Flutter 799（9 跳過）、JVM 10、pytest 511（1 跳過）、後端單元 66、Android debug APK 構建成功；收據 [app-1.12.2+32-android-sync.5](../verification/app-1.12.2+32-android-sync.5.json)。**未做**：未連 Android 真機，新版入口／系統返回、3 秒影格新鮮度、戶外實錄及商場搵舖均待真機驗收。
+
+2026-12-19本倉庫 CF2 跨樓層升降機接駁（tag v1.12.2+32-android-sync.6，分支 `merge/upstream-1.12.2-32`，非上游版本）：直接擴充現有 `MallMap`／`MallNavigation`／`MallRecording`（不建第三套導航）。① 資料契約：`MallLift`（獨立設備 ID，不按名稱合併）與有向 `MallConnector`（跨層起訖節點、出𨋢面向、固定出口地標 `exitViewId` 及 `floorMarkers`），統一納入 `turns` 與 `planRoute()` 跨層 BFS（支援同部升降機與共用走廊服務多間目的店舖，不自動產生反向連接）；純同層維持 schema 10，含跨層接駁升為 schema 11（舊 schema 10 拒收含跨層欄位之資料）。② 錄製流程：`MallRecording` 加入 `beginElevator()`（暫停當層步行取樣並清除原層到達狀態）、`finishElevator()`（核對實際樓層≠來源樓層與出口地標相片）、`cancelElevator()`、`removeConnector()` 與 `verifyLiftConnection()`，未完成草稿不得存檔。③ 導航狀態機：`MallNavigation` 加入 `enterLift`／`inLift`／`exitLiftChecking`；`boardLift()` 立即清除上一層位置與步行方向，乘𨋢期間忽略相機影格；`exitLift()` 拒絕預期樓層假設，須同時取得出𨋢後新鮮出口地標視覺比對（2 幀）與實際樓層證據（OCR 樓層標示或顯式 `confirmExitFloor()`）方恢復後段指示，錯層立即轉為 `lost`。④ 介面：`mall_page.dart`、`mall_guidance_page.dart`、`mall_record_page.dart` 與 `mall_widgets.dart` 接通跨層搜尋／路線摘要、錄路搭𨋢與出𨋢確認按鈕。新增 `app/test/mall_cross_floor_test.dart`（5 項核心測試涵蓋持久化、相容性、錯誤拒收、A/B 店共用升降機及錯層失位）；收據 [mall-cross-floor-cf2-20261219](../verification/mall-cross-floor-cf2-20261219.json)。**未做**：未連真機，CF1 同層與 CF2–CF4 跨層實地驗收（含 iPhone + VoiceOver 與 Android + TalkBack）仍待真機執行。

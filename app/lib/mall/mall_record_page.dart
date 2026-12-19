@@ -285,6 +285,227 @@ class _MallRecordPageState extends State<MallRecordPage> {
     await _act(() => draft.verifyConnection(choice.$1, choice.$2));
   }
 
+  Future<void> _connectLift() async {
+    final incoming = draft.incomingId;
+    final choice = await showDialog<(String, MallDirection)>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: Text(
+          t('面向已核實來向，揀升降機入口方向', 'Face the verified direction and choose lift entry'),
+        ),
+        children: [
+          for (final connector in draft.liftConnectionsToVerify)
+            for (final (direction, _, _) in mallDirectionButtons)
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(context, (connector.id, direction)),
+                child: Text(
+                  t(
+                    '${mallDirection(settings, direction)}，搭 ${draft.lifts.firstWhere((l) => l.id == connector.liftId).name} 去 ${draft.floors.firstWhere((f) => f.id == draft.node(connector.id)!.floorId).label}',
+                    '${mallDirection(settings, direction)} to ${draft.lifts.firstWhere((l) => l.id == connector.liftId).name} (${draft.floors.firstWhere((f) => f.id == draft.node(connector.id)!.floorId).label})',
+                  ),
+                ),
+              ),
+        ],
+      ),
+    );
+    if (!mounted ||
+        !_camera.running ||
+        incoming != draft.incomingId ||
+        choice == null) {
+      return;
+    }
+    await _act(() => draft.verifyLiftConnection(choice.$1, choice.$2));
+  }
+
+  Future<void> _beginElevator() async {
+    if (_busy || !_camera.running || draft.incomingId == null) return;
+    final lifts = draft.lifts.toList();
+    String? selectedLiftId = lifts.isNotEmpty ? lifts.first.id : null;
+    final nameController = TextEditingController();
+    var direction = MallDirection.straight;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModal) => AlertDialog(
+          title: Text(t('搭升降機轉層', 'Take lift to another floor')),
+          scrollable: true,
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (lifts.isNotEmpty)
+                DropdownButtonFormField<String>(
+                  initialValue: selectedLiftId ?? 'new',
+                  isExpanded: true,
+                  decoration: InputDecoration(labelText: t('升降機', 'Lift')),
+                  items: [
+                    for (final lift in lifts)
+                      DropdownMenuItem(value: lift.id, child: Text(lift.name)),
+                    DropdownMenuItem(
+                      value: 'new',
+                      child: Text(t('新增升降機', 'Add new lift')),
+                    ),
+                  ],
+                  onChanged: (v) =>
+                      setModal(() => selectedLiftId = v == 'new' ? null : v),
+                ),
+              if (selectedLiftId == null)
+                TextField(
+                  controller: nameController,
+                  decoration: InputDecoration(
+                    labelText: t('升降機名稱（如：升降機 A）', 'Lift name (e.g. Lift A)'),
+                  ),
+                  maxLength: 120,
+                ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<MallDirection>(
+                initialValue: direction,
+                isExpanded: true,
+                decoration: InputDecoration(
+                  labelText: t('入𨋢方向', 'Entry direction'),
+                ),
+                items: [
+                  for (final (d, zh, en) in mallDirectionButtons)
+                    DropdownMenuItem(value: d, child: Text(t(zh, en))),
+                ],
+                onChanged: (v) {
+                  if (v != null) setModal(() => direction = v);
+                },
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text(t('取消', 'Cancel')),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(t('開始乘搭', 'Board lift')),
+            ),
+          ],
+        ),
+      ),
+    );
+    final newName = nameController.text.trim();
+    nameController.dispose();
+    if (!mounted || confirmed != true || !_camera.running) return;
+    await _act(
+      () => draft.beginElevator(
+        direction: direction,
+        existingLiftId: selectedLiftId,
+        newLiftName: selectedLiftId == null ? newName : null,
+      ),
+    );
+  }
+
+  Future<void> _finishElevator() async {
+    if (_busy || !_camera.running || !draft.inElevator) return;
+    MallCapture? captured;
+    await _act(() async {
+      final image = await _takePhoto(text: true);
+      if (image != null && mounted) captured = image;
+    });
+    final image = captured;
+    if (!mounted || image == null || !draft.inElevator) return;
+    final sourceFloorId = draft.pendingElevator!.sourceFloorId;
+    final otherFloors = draft.floors
+        .where((f) => f.id != sourceFloorId)
+        .toList();
+    String? floorId = otherFloors.isNotEmpty ? otherFloors.first.id : null;
+    final floorController = TextEditingController();
+    final exitNameController = TextEditingController(
+      text: image.recognizedLabels.firstOrNull ?? '',
+    );
+    final facingController = TextEditingController(
+      text: t('出𨋢正前方', 'Facing out of lift'),
+    );
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModal) => AlertDialog(
+          title: Text(t('核對出𨋢實際樓層同出口', 'Verify actual exit floor & landmark')),
+          scrollable: true,
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (otherFloors.isNotEmpty)
+                DropdownButtonFormField<String>(
+                  initialValue: floorId ?? 'new',
+                  isExpanded: true,
+                  decoration: InputDecoration(
+                    labelText: t('實際樓層', 'Actual floor'),
+                  ),
+                  items: [
+                    for (final f in otherFloors)
+                      DropdownMenuItem(value: f.id, child: Text(f.label)),
+                    DropdownMenuItem(
+                      value: 'new',
+                      child: Text(t('新增樓層', 'Add floor')),
+                    ),
+                  ],
+                  onChanged: (v) =>
+                      setModal(() => floorId = v == 'new' ? null : v),
+                ),
+              if (floorId == null)
+                TextField(
+                  controller: floorController,
+                  decoration: InputDecoration(
+                    labelText: t('實際樓層名稱（如：3/F）', 'Actual floor (e.g. 3/F)'),
+                  ),
+                  maxLength: 120,
+                ),
+              TextField(
+                controller: exitNameController,
+                decoration: InputDecoration(
+                  labelText: t('出口地標名稱', 'Exit landmark name'),
+                ),
+                maxLength: 120,
+              ),
+              TextField(
+                controller: facingController,
+                decoration: InputDecoration(
+                  labelText: t('出𨋢面向', 'Exit facing'),
+                ),
+                maxLength: 120,
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text(t('取消', 'Cancel')),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(t('確認出𨋢接駁', 'Confirm lift exit')),
+            ),
+          ],
+        ),
+      ),
+    );
+    final newFloorLabel = floorController.text.trim();
+    final exitName = exitNameController.text.trim();
+    final exitFacing = facingController.text.trim();
+    floorController.dispose();
+    exitNameController.dispose();
+    facingController.dispose();
+    if (!mounted || confirmed != true || !draft.inElevator) return;
+    final actualFloor = floorId != null
+        ? draft.floors.firstWhere((f) => f.id == floorId)
+        : MallFloor(MallRecording.newId(), newFloorLabel);
+    await _act(
+      () => draft.finishElevator(
+        actualFloor: actualFloor,
+        exitNodeName: exitName,
+        exitFacing: exitFacing,
+        exitCapture: image,
+        floorMarkers: [actualFloor.label, ...image.recognizedLabels.take(4)],
+      ),
+    );
+  }
+
   Widget _button(
     String zh,
     String en,
@@ -381,6 +602,25 @@ class _MallRecordPageState extends State<MallRecordPage> {
   );
 
   List<Widget> _recordingStep() {
+    if (draft.pendingElevator case final ride?) {
+      return [
+        _nextStep(
+          '乘搭 ${ride.lift.name} 中。到目的樓層出𨋢後，企定對準出口固定景物再拍。',
+          'Riding ${ride.lift.name}. After exiting on the destination floor, stand still and photograph a fixed exit landmark.',
+        ),
+        _button(
+          '拍出𨋢出口',
+          'Photograph lift exit',
+          _finishElevator,
+          filled: true,
+        ),
+        _button(
+          '取消升降機接駁',
+          'Discard lift connection',
+          () => _act(draft.cancelElevator),
+        ),
+      ];
+    }
     final incoming = draft.incomingId;
     final direction = draft.direction;
     if (incoming == null) {
@@ -419,6 +659,9 @@ class _MallRecordPageState extends State<MallRecordPage> {
         _chooseDirection(),
         if (draft.connectionsToVerify.isNotEmpty)
           _button('接駁已錄走廊', 'Connect to a recorded passage', _connect),
+        if (draft.liftConnectionsToVerify.isNotEmpty)
+          _button('接駁已錄升降機', 'Connect to a recorded lift', _connectLift),
+        _button('搭升降機轉層', 'Take lift to another floor', _beginElevator),
       ] else ...[
         Text(
           t(
@@ -497,7 +740,10 @@ class _MallRecordPageState extends State<MallRecordPage> {
               : () => _camera.start(draft.id, draft.baseRevision + 1),
           filled: true,
         ),
-      if (!cameraBusy && draft.hasStart && draft.direction == null)
+      if (!cameraBusy &&
+          draft.hasStart &&
+          draft.direction == null &&
+          !draft.inElevator)
         _button(
           '完成錄路',
           'Finish recording',

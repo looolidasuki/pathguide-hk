@@ -393,7 +393,7 @@ class RouteDocument {
 
   Map<String, Object?> toMap() => mall != null
       ? {
-          'schemaVersion': 10,
+          'schemaVersion': mall!.hasCrossFloor ? 11 : 10,
           'source': source.name,
           'direction': 'recorded',
           'id': id,
@@ -487,8 +487,14 @@ class RouteDocument {
 
   factory RouteDocument.fromMap(Map<String, dynamic> v) {
     final schema = v['schemaVersion'];
-    if (schema == 10 && v['source'] == 'mall' && v['direction'] == 'recorded') {
+    if ((schema == 10 || schema == 11) &&
+        v['source'] == 'mall' &&
+        v['direction'] == 'recorded') {
       final id = v['id'] as String, name = v['name'] as String;
+      final mall = MallMap.fromMap(id, name, v['mall'] as Map);
+      if (schema == 10 && mall.hasCrossFloor) {
+        throw const RouteStoreFailure(RouteProblem.invalid);
+      }
       return RouteDocument(
         id: id,
         name: name,
@@ -496,7 +502,7 @@ class RouteDocument {
         nodes: const [],
         edges: const [],
         source: RouteContentSource.mall,
-        mall: MallMap.fromMap(id, name, v['mall'] as Map),
+        mall: mall,
         featureRevision: v['featureRevision'] as String,
         preprocessRevision: v['preprocessRevision'] as String,
         views: [

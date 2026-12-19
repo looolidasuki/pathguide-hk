@@ -150,6 +150,89 @@ class MallSign {
   );
 }
 
+/// A named elevator device inside a mall. Distinct lifts are identified by ID
+/// and never merged by display name alone.
+class MallLift {
+  const MallLift(this.id, this.name);
+  final String id, name;
+
+  Map<String, Object> toMap() => {'id': id, 'name': name};
+  factory MallLift.fromMap(Map value) =>
+      MallLift(value['id'] as String, value['name'] as String);
+}
+
+/// A verified directed elevator transition from an entry node on one floor to
+/// an exit landmark and facing on another floor. Reverse transitions must be
+/// recorded and verified separately.
+class MallConnector {
+  MallConnector(
+    this.id,
+    this.liftId,
+    this.fromNodeId,
+    this.toNodeId,
+    this.exitFacing,
+    this.exitViewId, {
+    Iterable<String> floorMarkers = const [],
+    this.blocked = false,
+  }) : floorMarkers = List.unmodifiable(floorMarkers);
+
+  final String id, liftId, fromNodeId, toNodeId, exitFacing, exitViewId;
+  final List<String> floorMarkers;
+  final bool blocked;
+
+  Map<String, Object> toMap() => {
+    'id': id,
+    'lift': liftId,
+    'from': fromNodeId,
+    'to': toNodeId,
+    'exitFacing': exitFacing,
+    'exitView': exitViewId,
+    if (floorMarkers.isNotEmpty) 'floorMarkers': floorMarkers,
+    'blocked': blocked,
+  };
+
+  factory MallConnector.fromMap(Map value) => MallConnector(
+    value['id'] as String,
+    value['lift'] as String,
+    value['from'] as String,
+    value['to'] as String,
+    value['exitFacing'] as String,
+    value['exitView'] as String,
+    floorMarkers:
+        (value['floorMarkers'] as List?)?.cast<String>() ?? const [],
+    blocked: value['blocked'] as bool? ?? false,
+  );
+}
+
+sealed class MallRouteStep {
+  const MallRouteStep();
+  String get id;
+  String get fromNodeId;
+  String get toNodeId;
+}
+
+class MallWalkStep extends MallRouteStep {
+  const MallWalkStep(this.segment);
+  final MallSegment segment;
+  @override
+  String get id => segment.id;
+  @override
+  String get fromNodeId => segment.fromId;
+  @override
+  String get toNodeId => segment.toId;
+}
+
+class MallLiftStep extends MallRouteStep {
+  const MallLiftStep(this.connector);
+  final MallConnector connector;
+  @override
+  String get id => connector.id;
+  @override
+  String get fromNodeId => connector.fromNodeId;
+  @override
+  String get toNodeId => connector.toNodeId;
+}
+
 class MallMap {
   MallMap({
     required this.id,
@@ -161,13 +244,17 @@ class MallMap {
     required Map<MallPassage, MallDirection> turns,
     required Iterable<MallShop> shops,
     required Iterable<MallSign> signs,
+    Iterable<MallLift> lifts = const [],
+    Iterable<MallConnector> connectors = const [],
   }) : floors = _index(floors, (floor) => floor.id),
        nodes = _index(nodes, (node) => node.id),
        starts = _index(starts, (start) => start.id),
        segments = _index(segments, (segment) => segment.id),
        turns = Map.unmodifiable(turns),
        shops = _index(shops, (shop) => shop.id),
-       signs = _index(signs, (sign) => sign.id) {
+       signs = _index(signs, (sign) => sign.id),
+       lifts = _index(lifts, (lift) => lift.id),
+       connectors = _index(connectors, (connector) => connector.id) {
     _validate();
   }
 
@@ -179,6 +266,10 @@ class MallMap {
   final Map<MallPassage, MallDirection> turns;
   final Map<String, MallShop> shops;
   final Map<String, MallSign> signs;
+  final Map<String, MallLift> lifts;
+  final Map<String, MallConnector> connectors;
+
+  bool get hasCrossFloor => lifts.isNotEmpty || connectors.isNotEmpty;
 
   static Map<String, T> _index<T>(Iterable<T> values, String Function(T) id) {
     final indexed = <String, T>{};
@@ -211,6 +302,9 @@ class MallMap {
     for (final sign in signs.values) {
       add(sign.viewId, sign.id);
     }
+    for (final connector in connectors.values) {
+      add(connector.exitViewId, connector.id);
+    }
     return Map.unmodifiable(owners);
   }
 
@@ -230,6 +324,8 @@ class MallMap {
       ...segments.keys,
       ...shops.keys,
       ...signs.keys,
+      ...lifts.keys,
+      ...connectors.keys,
     ];
     if (!_validId(id) ||
         !validLabel(name) ||
@@ -251,11 +347,26 @@ class MallMap {
               !nodes.containsKey(edge.fromId) ||
               nodes[edge.fromId]?.floorId != nodes[edge.toId]?.floorId,
         ) ||
+        lifts.values.any((lift) => !validLabel(lift.name)) ||
+        connectors.values.any(
+          (connector) =>
+              !lifts.containsKey(connector.liftId) ||
+              !nodes.containsKey(connector.fromNodeId) ||
+              !nodes.containsKey(connector.toNodeId) ||
+              nodes[connector.fromNodeId]?.floorId ==
+                  nodes[connector.toNodeId]?.floorId ||
+              !validLabel(connector.exitFacing) ||
+              connector.floorMarkers.length > 8 ||
+              connector.floorMarkers.any((label) => !validLabel(label)),
+        ) ||
         turns.keys.any(
           (turn) =>
               anchorNode(turn.incomingId) == null ||
+              _outgoingOrigin(turn.outgoingId) == null ||
               anchorNode(turn.incomingId)?.id !=
-                  segments[turn.outgoingId]?.fromId,
+                  _outgoingOrigin(turn.outgoingId) ||
+              (connectors.containsKey(turn.incomingId) &&
+                  connectors.containsKey(turn.outgoingId)),
         ) ||
         shops.values.any(
           (shop) =>
@@ -288,16 +399,26 @@ class MallMap {
     }
   }
 
+  String? _outgoingOrigin(String outgoingId) =>
+      segments[outgoingId]?.fromId ?? connectors[outgoingId]?.fromNodeId;
+
   MallNode? anchorNode(String incomingId) =>
-      nodes[starts[incomingId]?.nodeId ?? segments[incomingId]?.toId];
+      nodes[starts[incomingId]?.nodeId ??
+          segments[incomingId]?.toId ??
+          connectors[incomingId]?.toNodeId];
 
   String? anchorView(String incomingId) =>
-      starts[incomingId]?.viewId ?? segments[incomingId]?.endViewId;
+      starts[incomingId]?.viewId ??
+      segments[incomingId]?.endViewId ??
+      connectors[incomingId]?.exitViewId;
 
   Iterable<String> get startingApproaches sync* {
     yield* starts.keys;
     for (final segment in segments.values) {
       if (!segment.blocked) yield segment.id;
+    }
+    for (final connector in connectors.values) {
+      if (!connector.blocked) yield connector.id;
     }
   }
 
@@ -313,6 +434,15 @@ class MallMap {
         turn(incomingId, segment.id) != null,
   );
 
+  Iterable<MallConnector> outgoingConnectors(
+    String incomingId, {
+    bool includeBlocked = false,
+  }) => connectors.values.where(
+    (connector) =>
+        (includeBlocked || !connector.blocked) &&
+        turn(incomingId, connector.id) != null,
+  );
+
   List<String> localizationViews(String floorId) => [
     for (final start in starts.values)
       if (nodes[start.nodeId]?.floorId == floorId) start.viewId,
@@ -323,6 +453,8 @@ class MallMap {
       ],
     for (final sign in signs.values)
       if (nodes[sign.nodeId]?.floorId == floorId) sign.viewId,
+    for (final connector in connectors.values)
+      if (nodes[connector.toNodeId]?.floorId == floorId) connector.exitViewId,
   ];
 
   List<MallShop> search(String query) {
@@ -338,9 +470,55 @@ class MallMap {
         .toList();
   }
 
-  /// BFS is over arrivals because a verified turn belongs to a particular
-  /// pair of incoming and outgoing segments. A closed incoming corridor can
-  /// still be the last confirmed arrival, but never a new step of the route.
+  /// BFS over verified arrivals, supporting both same-floor corridors and
+  /// directed cross-floor elevator connectors.
+  List<MallRouteStep>? planRoute(
+    String incomingId,
+    String shopId, {
+    bool includeBlocked = false,
+  }) {
+    final shop = shops[shopId];
+    if (shop == null || anchorNode(incomingId) == null) {
+      return null;
+    }
+    final previous = <String, String?>{incomingId: null};
+    final queue = Queue<String>()..add(incomingId);
+    while (queue.isNotEmpty) {
+      final current = queue.removeFirst();
+      if (shop.entrances.containsKey(current) &&
+          (includeBlocked || segments[current]?.blocked == false)) {
+        final steps = <MallRouteStep>[];
+        for (
+          String? step = current;
+          previous[step] != null;
+          step = previous[step]
+        ) {
+          if (segments[step] case final segment?) {
+            steps.add(MallWalkStep(segment));
+          } else if (connectors[step] case final connector?) {
+            steps.add(MallLiftStep(connector));
+          }
+        }
+        return steps.reversed.toList(growable: false);
+      }
+      for (final segment in outgoing(current, includeBlocked: includeBlocked)) {
+        if (previous.containsKey(segment.id)) continue;
+        previous[segment.id] = current;
+        queue.add(segment.id);
+      }
+      for (final connector in outgoingConnectors(
+        current,
+        includeBlocked: includeBlocked,
+      )) {
+        if (previous.containsKey(connector.id)) continue;
+        previous[connector.id] = current;
+        queue.add(connector.id);
+      }
+    }
+    return null;
+  }
+
+  /// Same-floor BFS helper preserved for existing callers and tests.
   List<MallSegment>? route(
     String incomingId,
     String shopId, {
@@ -350,29 +528,13 @@ class MallMap {
     if (shop == null || anchorNode(incomingId)?.floorId != shop.floorId) {
       return null;
     }
-    final previous = <String, String?>{incomingId: null};
-    final queue = Queue<String>()..add(incomingId);
-    while (queue.isNotEmpty) {
-      final current = queue.removeFirst();
-      if (shop.entrances.containsKey(current) &&
-          (includeBlocked || segments[current]?.blocked == false)) {
-        final steps = <MallSegment>[];
-        for (
-          String? step = current;
-          previous[step] != null;
-          step = previous[step]
-        ) {
-          steps.add(segments[step]!);
-        }
-        return steps.reversed.toList(growable: false);
-      }
-      for (final segment in outgoing(current, includeBlocked: includeBlocked)) {
-        if (previous.containsKey(segment.id)) continue;
-        previous[segment.id] = current;
-        queue.add(segment.id);
-      }
-    }
-    return null;
+    final steps = planRoute(
+      incomingId,
+      shopId,
+      includeBlocked: includeBlocked,
+    );
+    if (steps == null || steps.any((s) => s is! MallWalkStep)) return null;
+    return [for (final s in steps) (s as MallWalkStep).segment];
   }
 
   MallMap withPassageStatus(String segmentId, {required bool blocked}) {
@@ -401,6 +563,43 @@ class MallMap {
       turns: turns,
       shops: shops.values,
       signs: signs.values,
+      lifts: lifts.values,
+      connectors: connectors.values,
+    );
+  }
+
+  MallMap withConnectorStatus(String connectorId, {required bool blocked}) {
+    final connector = connectors[connectorId];
+    if (connector == null) {
+      throw ArgumentError.value(connectorId, 'connectorId');
+    }
+    return MallMap(
+      id: id,
+      name: name,
+      floors: floors.values,
+      nodes: nodes.values,
+      starts: starts.values,
+      segments: segments.values,
+      turns: turns,
+      shops: shops.values,
+      signs: signs.values,
+      lifts: lifts.values,
+      connectors: [
+        for (final item in connectors.values)
+          if (item.id == connectorId)
+            MallConnector(
+              item.id,
+              item.liftId,
+              item.fromNodeId,
+              item.toNodeId,
+              item.exitFacing,
+              item.exitViewId,
+              floorMarkers: item.floorMarkers,
+              blocked: blocked,
+            )
+          else
+            item,
+      ],
     );
   }
 
@@ -419,6 +618,12 @@ class MallMap {
     ],
     'shops': shops.values.map((shop) => shop.toMap()).toList(),
     'signs': signs.values.map((sign) => sign.toMap()).toList(),
+    if (lifts.isNotEmpty)
+      'lifts': lifts.values.map((lift) => lift.toMap()).toList(),
+    if (connectors.isNotEmpty)
+      'connectors': connectors.values
+          .map((connector) => connector.toMap())
+          .toList(),
   };
 
   factory MallMap.fromMap(String id, String name, Map value) {
@@ -445,6 +650,14 @@ class MallMap {
       turns: turns,
       shops: (value['shops'] as List).cast<Map>().map(MallShop.fromMap),
       signs: (value['signs'] as List).cast<Map>().map(MallSign.fromMap),
+      lifts:
+          (value['lifts'] as List?)?.cast<Map>().map(MallLift.fromMap) ??
+          const [],
+      connectors:
+          (value['connectors'] as List?)
+              ?.cast<Map>()
+              .map(MallConnector.fromMap) ??
+          const [],
     );
   }
 }

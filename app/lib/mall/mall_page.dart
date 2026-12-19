@@ -99,7 +99,7 @@ class _MallPageState extends State<MallPage> {
           (saved.version != plan.version ||
               saved.revision != plan.revision ||
               !saved.map.startingApproaches.contains(plan.startId) ||
-              saved.map.route(plan.startId, plan.shopId) == null)) {
+              saved.map.planRoute(plan.startId, plan.shopId) == null)) {
         _notice = t(
           '商場路網已更改，請重新選擇起點及店舖。',
           'Mall map changed. Choose your start and shop again.',
@@ -452,11 +452,24 @@ class _MallSearchPageState extends State<_MallSearchPage> {
 
   Widget _result(MallShop shop) {
     final differentFloor = _map.anchorNode(_start)!.floorId != shop.floorId;
-    final route = _map.route(_start, shop.id);
-    final coverage = differentFloor
-        ? t('只提供同層路線。', 'Routes are available on the same floor.')
-        : route == null
-        ? t('由所揀起點未有已核實開放路線。', 'No verified open route from this start.')
+    final route = _map.planRoute(_start, shop.id);
+    final coverage = route == null
+        ? (differentFloor
+              ? (_map.connectors.isEmpty
+                    ? t('只提供同層路線。', 'Routes are available on the same floor.')
+                    : t(
+                        '跨層店舖，暫未有已核實升降機路線。',
+                        'Different floor. No verified lift route yet.',
+                      ))
+              : t(
+                  '由所揀起點未有已核實開放路線。',
+                  'No verified open route from this start.',
+                ))
+        : differentFloor
+        ? t(
+            '跨層已核實路線 · ${route.length} 步',
+            'Verified cross-floor route · ${route.length} steps',
+          )
         : t('${route.length} 段已核實路段', '${route.length} verified segments');
     return ListTile(
       title: Text(_shopLabel(shop)),
@@ -540,7 +553,7 @@ class _MallSearchPageState extends State<_MallSearchPage> {
   @override
   Widget build(BuildContext context) {
     final shop = _map.shops[_shop];
-    final route = shop == null ? null : _map.route(_start, shop.id);
+    final route = shop == null ? null : _map.planRoute(_start, shop.id);
     final results = _map.search(_query);
     return Scaffold(
       appBar: AppBar(title: Text(_map.name)),
@@ -609,12 +622,18 @@ class _MallSearchPageState extends State<_MallSearchPage> {
                   style: Theme.of(context).textTheme.titleLarge,
                 ),
               ),
-              for (final segment in route)
+              for (final step in route)
                 Text(
-                  t(
-                    '經 ${_map.nodes[segment.toId]!.name}',
-                    'Via ${_map.nodes[segment.toId]!.name}',
-                  ),
+                  switch (step) {
+                    MallWalkStep(:final segment) => t(
+                      '經 ${_map.nodes[segment.toId]!.name}',
+                      'Via ${_map.nodes[segment.toId]!.name}',
+                    ),
+                    MallLiftStep(:final connector) => t(
+                      '搭 ${_map.lifts[connector.liftId]!.name} 去 ${_map.floors[_map.nodes[connector.toNodeId]!.floorId]!.label}',
+                      'Take ${_map.lifts[connector.liftId]!.name} to ${_map.floors[_map.nodes[connector.toNodeId]!.floorId]!.label}',
+                    ),
+                  },
                 ),
               FilledButton(
                 onPressed: () => _guide(shop),

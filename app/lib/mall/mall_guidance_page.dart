@@ -71,7 +71,7 @@ class _MallGuidancePageState extends State<MallGuidancePage>
       for (final view in _saved.views) view.viewId: view.featureSha,
     };
     _references = {
-      for (final id in _navigation.referenceIds)
+      for (final id in _navigation.allReferenceIds)
         id: _saved.media[features[id]]!,
     };
     final doorViews = {
@@ -161,10 +161,15 @@ class _MallGuidancePageState extends State<MallGuidancePage>
     if (_polling) return;
     _polling = true;
     try {
+      final floorRefs = {
+        for (final id in _navigation.referenceIds) id: _references[id]!,
+      };
       final result = await _camera.observe(
-        _references,
+        floorRefs,
         entranceImages: _entranceImages,
-        hasSigns: _navigation.hasSigns,
+        hasSigns:
+            _navigation.hasSigns ||
+            _navigation.cue.kind == MallCueKind.exitLiftChecking,
       );
       if (!mounted || _ending || !_camera.running || result == null) return;
       final previousWarning = _walkingWarning;
@@ -306,6 +311,18 @@ class _MallGuidancePageState extends State<MallGuidancePage>
       MallCueKind.turn => t(
         '到 $point，喺呢度$turn。',
         'At $point. ${turn.substring(0, 1).toUpperCase()}${turn.substring(1)} here.',
+      ),
+      MallCueKind.enterLift => t(
+        '到升降機 $point，喺呢度$turn入𨋢，準備去 ${_navigation.plannedFloorLabel ?? ''}。入𨋢後按「已入升降機」。',
+        'At lift $point. ${turn.isEmpty ? 'Enter lift' : '${turn.substring(0, 1).toUpperCase()}${turn.substring(1)} into the lift'} for ${_navigation.plannedFloorLabel ?? ''}. Tap “Boarded lift” once inside.',
+      ),
+      MallCueKind.inLift => t(
+        '乘搭 $point 中。上一層位置及步行方向已清除，出𨋢後請核對實際樓層同出口，按「已出升降機」。',
+        'Riding $point. Previous floor position and walking directions cleared. After exiting, verify the actual floor and exit, then tap “Exited lift”.',
+      ),
+      MallCueKind.exitLiftChecking => t(
+        '已出升降機，方向提示暫停。請對準出口固定景物並核對實際樓層（預計 ${_navigation.plannedFloorLabel ?? ''}）。',
+        'Exited lift. Directions paused. Aim at the fixed exit landmark and confirm the actual floor (planned: ${_navigation.plannedFloorLabel ?? ''}).',
       ),
       MallCueKind.rerouted => t(
         '已確認 $point，改用另一條已錄路線去 ${shop.name}。喺呢度$turn。',
@@ -450,7 +467,42 @@ class _MallGuidancePageState extends State<MallGuidancePage>
                   key: const ValueKey('mall-guidance-preview'),
                   builder: widget.previewBuilder,
                 ),
-                if (_displayCue.kind == MallCueKind.arrived)
+                if (_displayCue.kind == MallCueKind.enterLift)
+                  FilledButton(
+                    onPressed: () {
+                      _navigation.boardLift(now: _camera.now);
+                      _refresh(force: true);
+                    },
+                    child: Text(t('已入升降機', 'Boarded lift')),
+                  )
+                else if (_displayCue.kind == MallCueKind.inLift)
+                  FilledButton(
+                    onPressed: () {
+                      _navigation.exitLift(now: _camera.now);
+                      _refresh(force: true);
+                    },
+                    child: Text(t('已出升降機，核對出口', 'Exited lift, check exit')),
+                  )
+                else if (_displayCue.kind == MallCueKind.exitLiftChecking) ...[
+                  if (_navigation.activeLiftConnector case final conn?)
+                    FilledButton(
+                      onPressed: () {
+                        final targetFloor =
+                            _saved.map.nodes[conn.toNodeId]!.floorId;
+                        _navigation.confirmExitFloor(
+                          targetFloor,
+                          now: _camera.now,
+                        );
+                        _refresh();
+                      },
+                      child: Text(
+                        t(
+                          '確認已到 ${_navigation.plannedFloorLabel ?? ''}',
+                          'Confirm actual floor: ${_navigation.plannedFloorLabel ?? ''}',
+                        ),
+                      ),
+                    ),
+                ] else if (_displayCue.kind == MallCueKind.arrived)
                   FilledButton(
                     onPressed: () {
                       _navigation.recheckEntrance(_camera.now);

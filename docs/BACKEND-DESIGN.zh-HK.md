@@ -103,7 +103,7 @@
 | 樓層與轉層 | 區分未知、明確確認、沿用及整段核實。沿用引用較早的有效同層確認點，須核實才可啟用。設備入口後作廢當前樓層，出口再確認。矛盾、暫停、背景、保存或重開均撤回當前上下文。有向邊只記已走方向，跨層須有入口、出口、設備及樓層來源。回程另驗。 |
 | 觀察與提示 | 普通相機提供路標特徵與 OCR 候選：iPhone 為 Vision feature print＋Vision OCR，Android 為 `mediapipe-mobilenet-v3-small-embedder-v1`（1 − cos 距離，模型 SHA 於載入時核對）＋ML Kit。距離只在同一特徵版本內可比，路線版本的特徵版本與本機不同時回報不相容；Android 閾值為暫定值。路線版本、方向、時序及有效樓層共同約束匹配，錯層、相似出口、過期或特徵不相容時保留未知。正式跨層及障礙提示須按旅程、世代、版本、來源序列及有效期核驗。P0 合成結果適用於工程夾具。 |
 | 戶外實錄路線 | 獨立本機庫 `outdoor_routes_v1` 及裝置金鑰。schema 9 保存分段 GPS 經緯度、UTC 取樣時間、水平誤差、有效速度、時長、段內累計距離、缺口及路標。路標引用軌跡位置，選填文字／WAV 沿用原備註格式和各段限制。每路線最多 2,200 軌跡點、1,500 速度樣本、128 路標，非錄音 JSON 上限 512 KiB，加密版本及磁碟配額沿用現有上限。保存與重試沿用 AES-GCM、catalog 原子提交及同一錄製 ID；重行只讀實錄資料。戶外 schema 9 與室內 schema 1–8 各在原有或獨立目錄。 Android（本倉庫 sync.3）已開放：NavigationPlugin.kt 支援 recordedTrack 連續定位（免 Maps Key）、sampledAtMillis 與 API 26+ speed／speedAccuracy，加密庫放於 App 私有目錄 outdoor_routes_v1，待真機驗收。 |
-| 商場路網 | 獨立本機庫 `mall_routes_v1` 及裝置金鑰。schema 10 記商場、樓層、站位與面向、已核實的有向路段、轉向、封路、店舖 ID／別名及各來向的入口一側。JPEG／Vision 參考檔以 SHA 和擷取資料驗證，每商場最多 64 張參考。店招可選填所在有向路段及拍攝次序。舊店招缺少路段次序時只作店名線索。封路狀態由加密 catalog 原子提交並核對修訂，在錄製歷史滿額時仍可更新。首次另存封路時加密目錄升為版本 2，舊版 App 會提示資料不相容。新程式可讀舊商場目錄及路網內原有的封路紀錄。原有室內 schema 1–8 和戶外 schema 9 照常讀取。 Android（本倉庫 sync.3）已開放：沿用 EncryptedRouteStore(mall: true) 存於 App 私有目錄 mall_routes_v1（Keystore 金鑰），RouteCameraPlugin.kt 接入計步器與 MallStillnessWindow 靜止訊號，與 iPhone 特徵不互通，待真機驗收。 |
+| 商場路網 | 獨立本機庫 `mall_routes_v1` 及裝置金鑰。純同層沿用 schema 10，含跨樓層升降機接駁（`lifts`、`connectors`、出𨋢地標 `exitView` 及 `floorMarkers`）升為 schema 11（舊版 schema 10 拒收跨層資料）。記商場、樓層、站位與面向、已核實的有向路段與有向升降機連接、轉向、封路、店舖 ID／別名及各來向的入口一側。JPEG／Vision 參考檔以 SHA 和擷取資料驗證，每商場最多 64 張參考。店招可選填所在有向路段及拍攝次序。舊店招缺少路段次序時只作店名線索。封路狀態由加密 catalog 原子提交並核對修訂，在錄製歷史滿額時仍可更新。首次另存封路時加密目錄升為版本 2，舊版 App 會提示資料不相容。新程式可讀舊商場目錄及路網內原有的封路紀錄。原有室內 schema 1–8 和戶外 schema 9 照常讀取。 Android（本倉庫 sync.3 起）已開放：沿用 EncryptedRouteStore(mall: true) 存於 App 私有目錄 mall_routes_v1（Keystore 金鑰），RouteCameraPlugin.kt 接入計步器與 MallStillnessWindow 靜止訊號，與 iPhone 特徵不互通，待真機驗收。 |
 | 裝置保護 | 路線用 AES-GCM 與獨立裝置金鑰，與待傳照片隔離。iOS 檔案 Complete 保護並排除備份，Keychain 為 WhenUnlockedThisDeviceOnly。Android 金鑰經 `flutter_secure_storage` 以 Android Keystore 保護，App 私有目錄；`allowBackup=false` 並以資料擷取規則排除雲端備份及裝置轉移。重裝、遺失金鑰或換機後的復原無保證，iPhone 與 Android 之間亦無路線匯出或遷移。 |
 | 容量與選幀 | JPEG／feature 上限 512／64 KiB。每點四視角、每路線 64 視角、JSON 256 KiB、八版本。磁碟每路線 64 MiB、整庫 256 MiB，計入歷史及暫存。自動取樣試驗約五秒一次，最多留 48 視角並預 16 個手動位置。頻率及選幀門檻待實地校準。 |
 
@@ -199,6 +199,8 @@
 | B18 本機事件回饋／S1–S2 | 裝置短暫循環紀錄 → 明確保留加密草稿（iOS `route_storage`／Android `feedback_v1` 私有目錄） → 可檢視、加錄音／選相附件及刪除。後端 `user-data` 已實作 `submitFeedback`／`listFeedbackStatus`／`expireFeedbackItems` 及 Firestore 規則並通過 Emulator 驗證（預設關閉）；待正式部署及接通前端傳輸與真機驗收。 |
 
 ## 9. 維護與追溯
+
+2026-12-19（本倉庫 CF2 `v1.12.2+32-android-sync.6`）：擴充 `MallMap`／`RouteDocument` 支援商場跨樓層升降機接駁（schema 11；純同層保持 schema 10 向後相容，並於反序列化拒收 schema 10 夾帶跨層資料），所有出𨋢固定地標視角納入既有的 `viewOwners` 與 SHA-256 媒體校驗。[CF2 工程驗證](../verification/mall-cross-floor-cf2-20261219.json)
 
 2026-12-19（本倉庫 Android 線 `v1.12.2+32-android-sync.5`）：同步上游 `f9663bb..c0c4698`（52 個提交：首頁與導航入口重整、3 秒影格新鮮度、即時辨識「問一下」、1 米內深度表面提示、商場步行狀態暫停及 PR #21 規格更新），保留後端 Multi-Codebase 拆分與全部 Android 移植能力。[Android 同步證據](../verification/app-1.12.2+32-android-sync.5.json)
 
