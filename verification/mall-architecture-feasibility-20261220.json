@@ -1,0 +1,234 @@
+{
+  "evaluationType": "6-mall-architecture-feasibility-and-optimization",
+  "date": "2026-12-20",
+  "malls": {
+    "elements": 120,
+    "harbour_city": 120,
+    "k11_musea": 120,
+    "langham": 120,
+    "local_mall": 120,
+    "whampoa": 120
+  },
+  "totalFrames": 720,
+  "elapsedSec": 118.8,
+  "exp1_baselineSingleFrame": {
+    "current_035_009": {
+      "maxDistance": 0.35,
+      "minGap": 0.09,
+      "multiView": false,
+      "posTotal": 120,
+      "tp": 77,
+      "wrongLandmarkFp": 1,
+      "posRecall": 0.6417,
+      "sameMallMidFalseTrigger": 6,
+      "sameMallMidTotal": 54,
+      "crossMallNegTotal": 1200,
+      "crossMallFalseAccept": 44,
+      "crossMallFpr": 0.0367
+    },
+    "tighter_030_009": {
+      "maxDistance": 0.3,
+      "minGap": 0.09,
+      "multiView": false,
+      "posTotal": 120,
+      "tp": 73,
+      "wrongLandmarkFp": 1,
+      "posRecall": 0.6083,
+      "sameMallMidFalseTrigger": 6,
+      "sameMallMidTotal": 54,
+      "crossMallNegTotal": 1200,
+      "crossMallFalseAccept": 17,
+      "crossMallFpr": 0.0142
+    }
+  },
+  "exp2_temporalTwoFrameConfirm": {
+    "current_035_009": {
+      "maxDistance": 0.35,
+      "minGap": 0.09,
+      "multiView": false,
+      "posWindows": 60,
+      "confirmedTp": 28,
+      "confirmedWrongLandmarkFp": 0,
+      "twoFrameRecall": 0.4667,
+      "crossMallPairs": 1800,
+      "crossMallConfirmedFp": 20,
+      "crossMallConfirmedFpr": 0.01111
+    },
+    "tighter_030_009": {
+      "maxDistance": 0.3,
+      "minGap": 0.09,
+      "multiView": false,
+      "posWindows": 60,
+      "confirmedTp": 26,
+      "confirmedWrongLandmarkFp": 0,
+      "twoFrameRecall": 0.4333,
+      "crossMallPairs": 1800,
+      "crossMallConfirmedFp": 5,
+      "crossMallConfirmedFpr": 0.00278
+    },
+    "multiView_035_009": {
+      "maxDistance": 0.35,
+      "minGap": 0.09,
+      "multiView": true,
+      "posWindows": 60,
+      "confirmedTp": 35,
+      "confirmedWrongLandmarkFp": 0,
+      "twoFrameRecall": 0.5833,
+      "crossMallPairs": 1800,
+      "crossMallConfirmedFp": 14,
+      "crossMallConfirmedFpr": 0.00778
+    },
+    "multiView_030_009": {
+      "maxDistance": 0.3,
+      "minGap": 0.09,
+      "multiView": true,
+      "posWindows": 60,
+      "confirmedTp": 34,
+      "confirmedWrongLandmarkFp": 0,
+      "twoFrameRecall": 0.5667,
+      "crossMallPairs": 1800,
+      "crossMallConfirmedFp": 7,
+      "crossMallConfirmedFpr": 0.00389
+    }
+  },
+  "exp3_multiViewSingleFrame": {
+    "multiView_030_009": {
+      "maxDistance": 0.3,
+      "minGap": 0.09,
+      "multiView": true,
+      "posTotal": 120,
+      "tp": 72,
+      "wrongLandmarkFp": 0,
+      "posRecall": 0.6,
+      "sameMallMidFalseTrigger": 3,
+      "sameMallMidTotal": 54,
+      "crossMallNegTotal": 1200,
+      "crossMallFalseAccept": 19,
+      "crossMallFpr": 0.0158
+    },
+    "multiView_035_009": {
+      "maxDistance": 0.35,
+      "minGap": 0.09,
+      "multiView": true,
+      "posTotal": 120,
+      "tp": 74,
+      "wrongLandmarkFp": 0,
+      "posRecall": 0.6167,
+      "sameMallMidFalseTrigger": 4,
+      "sameMallMidTotal": 54,
+      "crossMallNegTotal": 1200,
+      "crossMallFalseAccept": 34,
+      "crossMallFpr": 0.0283
+    }
+  },
+  "exp4_domainMeanCentering": {
+    "single_045_012": {
+      "maxDistance": 0.45,
+      "minGap": 0.12,
+      "multiView": false,
+      "posTotal": 120,
+      "tp": 77,
+      "wrongLandmarkFp": 0,
+      "posRecall": 0.6417,
+      "sameMallMidFalseTrigger": 4,
+      "sameMallMidTotal": 54,
+      "crossMallNegTotal": 1200,
+      "crossMallFalseAccept": 2,
+      "crossMallFpr": 0.0017
+    },
+    "single_050_012": {
+      "maxDistance": 0.5,
+      "minGap": 0.12,
+      "multiView": false,
+      "posTotal": 120,
+      "tp": 79,
+      "wrongLandmarkFp": 0,
+      "posRecall": 0.6583,
+      "sameMallMidFalseTrigger": 6,
+      "sameMallMidTotal": 54,
+      "crossMallNegTotal": 1200,
+      "crossMallFalseAccept": 5,
+      "crossMallFpr": 0.0042
+    },
+    "single_055_015": {
+      "maxDistance": 0.55,
+      "minGap": 0.15,
+      "multiView": false,
+      "posTotal": 120,
+      "tp": 81,
+      "wrongLandmarkFp": 1,
+      "posRecall": 0.675,
+      "sameMallMidFalseTrigger": 7,
+      "sameMallMidTotal": 54,
+      "crossMallNegTotal": 1200,
+      "crossMallFalseAccept": 21,
+      "crossMallFpr": 0.0175
+    },
+    "twoFrame_050_012": {
+      "maxDistance": 0.5,
+      "minGap": 0.12,
+      "multiView": false,
+      "posWindows": 60,
+      "confirmedTp": 32,
+      "confirmedWrongLandmarkFp": 0,
+      "twoFrameRecall": 0.5333,
+      "crossMallPairs": 1800,
+      "crossMallConfirmedFp": 3,
+      "crossMallConfirmedFpr": 0.00167
+    },
+    "twoFrame_multiView_050_012": {
+      "maxDistance": 0.5,
+      "minGap": 0.12,
+      "multiView": true,
+      "posWindows": 60,
+      "confirmedTp": 38,
+      "confirmedWrongLandmarkFp": 0,
+      "twoFrameRecall": 0.6333,
+      "crossMallPairs": 1800,
+      "crossMallConfirmedFp": 6,
+      "crossMallConfirmedFpr": 0.00333
+    }
+  },
+  "exp5_degradationStressTest": {
+    "yaw_shift_12pct": {
+      "samples": 60,
+      "cleanMedianDist": 0.1916,
+      "degradedMedianDist": 0.202,
+      "medianShift": 0.0104,
+      "baseline_030_009_recall": 0.55,
+      "baseline_030_009_fp": 0,
+      "meanCentered_045_012_recall": 0.6,
+      "meanCentered_045_012_fp": 0
+    },
+    "occlusion_30pct": {
+      "samples": 60,
+      "cleanMedianDist": 0.1916,
+      "degradedMedianDist": 0.3473,
+      "medianShift": 0.1558,
+      "baseline_030_009_recall": 0.35,
+      "baseline_030_009_fp": 0,
+      "meanCentered_045_012_recall": 0.1833,
+      "meanCentered_045_012_fp": 0
+    },
+    "motion_blur": {
+      "samples": 60,
+      "cleanMedianDist": 0.1916,
+      "degradedMedianDist": 0.2926,
+      "medianShift": 0.101,
+      "baseline_030_009_recall": 0.4167,
+      "baseline_030_009_fp": 0,
+      "meanCentered_045_012_recall": 0.3833,
+      "meanCentered_045_012_fp": 0
+    },
+    "low_light": {
+      "samples": 60,
+      "cleanMedianDist": 0.1916,
+      "degradedMedianDist": 0.5388,
+      "medianShift": 0.3472,
+      "baseline_030_009_recall": 0.0333,
+      "baseline_030_009_fp": 0,
+      "meanCentered_045_012_recall": 0.0333,
+      "meanCentered_045_012_fp": 0
+    }
+  }
+}

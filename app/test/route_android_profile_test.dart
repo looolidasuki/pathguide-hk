@@ -56,9 +56,23 @@ void main() {
       RouteLocalizer.featureRevision,
       'mediapipe-mobilenet-v3-small-embedder-v1',
     );
-    expect(RouteLocalizer.maxDistance, lessThan(2.0));
+    expect(
+      RouteLocalizer.preprocessRevision,
+      'upright-jpeg-224-rgb-luma-norm-dual-top60-v2',
+    );
+    expect(RouteLocalizer.maxDistance, 0.30);
+    expect(RouteLocalizer.minGap, 0.09);
     expect(RouteLocalizer.minGap, RoutePlatform.feature.duplicateDistance);
     expect(RoutePlatform.feature.ocrRevisions, isNot(contains(2)));
+    // Legacy v1 unnormalized Android features are rejected as incompatible.
+    expect(
+      RouteDocument.compatibleRevisions(
+        RouteContentSource.captured,
+        'mediapipe-mobilenet-v3-small-embedder-v1',
+        'upright-jpeg-224-rgb-pm1-v1',
+      ),
+      isFalse,
+    );
   });
 
   test('stored views accept each known camera profile only with its clock', () {

@@ -351,7 +351,7 @@ class MallNavigation {
     }
     _lastSequence = frame.sequence;
     _lastFrameAt = frame.capturedAt;
-    final (match, ambiguous) = matchViews(frame.distances, _poseViews);
+    final (match, ambiguous) = _matchPoseViews(frame.distances);
     final sign = _matchedSign(frame);
     if (_exitingLift case final exiting?) {
       if (ambiguous) {
@@ -806,6 +806,49 @@ class MallNavigation {
       earlier >= 0 &&
       now != null &&
       now - earlier >= _minimumSteps;
+
+  Set<String> _scopedPoseViews() {
+    if (_requiresAnchor || _incomingId == null || _exitingLift != null) {
+      return const {};
+    }
+    final anchor = _incomingId!;
+    final views = <String>{};
+    final anchorView = _map.anchorView(anchor);
+    if (anchorView != null) views.add(anchorView);
+    for (final edge in _map.outgoing(anchor, includeBlocked: true)) {
+      views.add(edge.approachViewId);
+      views.add(edge.endViewId);
+    }
+    if (_pendingDoor case final door?) {
+      final edge = _map.segments[door];
+      if (edge != null) views.add(edge.endViewId);
+    }
+    return views;
+  }
+
+  /// Applies graph-prior disambiguation while anchored: if a graph-adjacent
+  /// view is strictly the #1 closest view on the floor and clears [minGap]
+  /// against all other graph-adjacent views (anchor + fork branches), distant
+  /// non-adjacent lookalikes do not falsely trigger ambiguity.
+  (String?, bool) _matchPoseViews(Map<String, double> distances) {
+    final global = matchViews(distances, _poseViews);
+    if (!global.$2) return global;
+    final scoped = _scopedPoseViews();
+    if (scoped.isEmpty) return global;
+    String? globalBest;
+    var globalLowest = double.infinity;
+    for (final ref in _poseViews) {
+      final d = distances[ref];
+      if (d == null || !d.isFinite || d < 0) return (null, false);
+      if (d < globalLowest) {
+        globalLowest = d;
+        globalBest = ref;
+      }
+    }
+    if (globalBest == null || !scoped.contains(globalBest)) return global;
+    final local = matchViews(distances, scoped);
+    return local.$1 == globalBest && !local.$2 ? local : global;
+  }
 
   static (String?, bool) matchViews(
     Map<String, double> distances,

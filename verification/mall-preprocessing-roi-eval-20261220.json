@@ -1,0 +1,192 @@
+{
+  "evaluationType": "6-mall-preprocessing-and-roi-verification",
+  "date": "2026-12-20",
+  "totalFrames": 720,
+  "elapsedSec": 199.5,
+  "cleanAndCrossMall_2view": {
+    "raw_full_030_009": {
+      "singleRecall": 0.6,
+      "singleWrongFp": 0,
+      "singleCrossFpr": 0.0158,
+      "twoFrameRecall": 0.5667,
+      "twoFrameWrongFp": 0,
+      "twoFrameCrossFpr": 0.00389
+    },
+    "norm_pure_full_030_009": {
+      "singleRecall": 0.55,
+      "singleWrongFp": 0,
+      "singleCrossFpr": 0.0092,
+      "twoFrameRecall": 0.5667,
+      "twoFrameWrongFp": 0,
+      "twoFrameCrossFpr": 0.00333
+    },
+    "clahe_lab_full_030_009": {
+      "singleRecall": 0.5,
+      "singleWrongFp": 0,
+      "singleCrossFpr": 0.0333,
+      "twoFrameRecall": 0.4833,
+      "twoFrameWrongFp": 0,
+      "twoFrameCrossFpr": 0.00778
+    },
+    "norm_pure_top60_030_009": {
+      "singleRecall": 0.5667,
+      "singleWrongFp": 1,
+      "singleCrossFpr": 0.0075,
+      "twoFrameRecall": 0.6167,
+      "twoFrameWrongFp": 0,
+      "twoFrameCrossFpr": 0.0
+    },
+    "dual_norm_pure_min_030_009": {
+      "singleRecall": 0.6083,
+      "singleWrongFp": 1,
+      "singleCrossFpr": 0.0108,
+      "twoFrameRecall": 0.6333,
+      "twoFrameWrongFp": 0,
+      "twoFrameCrossFpr": 0.00333
+    },
+    "dual_norm_pure_avg_030_009": {
+      "singleRecall": 0.6167,
+      "singleWrongFp": 0,
+      "singleCrossFpr": 0.0067,
+      "twoFrameRecall": 0.6333,
+      "twoFrameWrongFp": 0,
+      "twoFrameCrossFpr": 0.00167
+    }
+  },
+  "degradationStressTest_030_009": {
+    "yaw_shift_12pct": {
+      "raw_full": {
+        "recall": 0.55,
+        "fp": 0,
+        "medianDist": 0.202
+      },
+      "norm_pure_full": {
+        "recall": 0.5833,
+        "fp": 0,
+        "medianDist": 0.2151
+      },
+      "clahe_lab_full": {
+        "recall": 0.4833,
+        "fp": 0,
+        "medianDist": 0.2076
+      },
+      "norm_pure_top60": {
+        "recall": 0.6167,
+        "fp": 0,
+        "medianDist": 0.2184
+      },
+      "dual_norm_pure_min": {
+        "recall": 0.65,
+        "fp": 0,
+        "medianDist": 0.1724
+      },
+      "dual_norm_pure_avg": {
+        "recall": 0.65,
+        "fp": 0,
+        "medianDist": 0.2078
+      }
+    },
+    "occlusion_30pct": {
+      "raw_full": {
+        "recall": 0.35,
+        "fp": 0,
+        "medianDist": 0.3317
+      },
+      "norm_pure_full": {
+        "recall": 0.1333,
+        "fp": 0,
+        "medianDist": 0.3532
+      },
+      "clahe_lab_full": {
+        "recall": 0.2,
+        "fp": 0,
+        "medianDist": 0.3214
+      },
+      "norm_pure_top60": {
+        "recall": 0.4,
+        "fp": 0,
+        "medianDist": 0.3084
+      },
+      "dual_norm_pure_min": {
+        "recall": 0.3833,
+        "fp": 0,
+        "medianDist": 0.3001
+      },
+      "dual_norm_pure_avg": {
+        "recall": 0.3,
+        "fp": 0,
+        "medianDist": 0.3412
+      }
+    },
+    "motion_blur": {
+      "raw_full": {
+        "recall": 0.4167,
+        "fp": 0,
+        "medianDist": 0.2896
+      },
+      "norm_pure_full": {
+        "recall": 0.3833,
+        "fp": 0,
+        "medianDist": 0.2839
+      },
+      "clahe_lab_full": {
+        "recall": 0.2667,
+        "fp": 0,
+        "medianDist": 0.281
+      },
+      "norm_pure_top60": {
+        "recall": 0.3833,
+        "fp": 0,
+        "medianDist": 0.2942
+      },
+      "dual_norm_pure_min": {
+        "recall": 0.5167,
+        "fp": 0,
+        "medianDist": 0.2614
+      },
+      "dual_norm_pure_avg": {
+        "recall": 0.4833,
+        "fp": 0,
+        "medianDist": 0.2977
+      }
+    },
+    "low_light": {
+      "raw_full": {
+        "recall": 0.0333,
+        "fp": 0,
+        "medianDist": 0.4457
+      },
+      "norm_pure_full": {
+        "recall": 0.5667,
+        "fp": 0,
+        "medianDist": 0.2289
+      },
+      "clahe_lab_full": {
+        "recall": 0.1833,
+        "fp": 1,
+        "medianDist": 0.351
+      },
+      "norm_pure_top60": {
+        "recall": 0.6333,
+        "fp": 0,
+        "medianDist": 0.2168
+      },
+      "dual_norm_pure_min": {
+        "recall": 0.6667,
+        "fp": 0,
+        "medianDist": 0.1724
+      },
+      "dual_norm_pure_avg": {
+        "recall": 0.6333,
+        "fp": 0,
+        "medianDist": 0.2072
+      }
+    }
+  },
+  "blurGateSharpness": {
+    "cleanSharpnessP10": 711.95,
+    "cleanSharpnessMedian": 1502.84,
+    "blurSharpnessMedian": 580.24,
+    "blurSharpnessP90": 1350.23
+  }
+}

@@ -393,4 +393,54 @@ void main() {
     stationary.see(joined.endViewId, 4);
     expect(stationary.navigation.lastConfirmed?.id, start.nodeId);
   });
+
+  test(
+    'graph-prior scoping ignores distant lookalikes while preserving fork and off-route ambiguity',
+    () {
+      final f = MallFork(alternateRoute: true);
+      final r = Replay(f);
+      // Confirm start anchor at entrance A.
+      r.see(f.start.viewId, 0);
+      r.see(f.start.viewId, 0);
+      expect(r.navigation.cue.kind, MallCueKind.located);
+
+      // 1) True graph-adjacent approach is #1 (2.0) and clears minGap against
+      //    all adjacent views (start/corridor), while a distant non-adjacent
+      //    wing view (glasses.endViewId) sits within minGap behind it (3.0).
+      //    Graph-prior scoping must accept corridor.approachViewId -> prepareTurn.
+      r.see(
+        f.corridor.approachViewId,
+        4,
+        competesWith: f.glasses.endViewId,
+      );
+      expect(r.navigation.cue.kind, MallCueKind.prepareTurn);
+      expect(r.navigation.cue.direction, MallDirection.right);
+
+      // Advance to the KFC fork where both book and glasses branches are adjacent.
+      r.see(f.corridor.endViewId, 8);
+      expect(r.navigation.cue.kind, MallCueKind.turn);
+
+      // 2) Fork ambiguity: two graph-adjacent outgoing branches within minGap
+      //    must STILL trigger lost.
+      r.see(
+        f.book.approachViewId,
+        10,
+        competesWith: f.glasses.approachViewId,
+      );
+      expect(r.navigation.cue.kind, MallCueKind.lost);
+
+      // 3) Re-anchor at start, then present a distant non-adjacent view that is
+      //    STRICTLY closer than the graph-adjacent view -> must trigger lost.
+      final r2 = Replay(f);
+      r2.see(f.start.viewId, 0);
+      r2.see(f.start.viewId, 0);
+      expect(r2.navigation.cue.kind, MallCueKind.located);
+      r2.see(
+        f.glasses.endViewId,
+        4,
+        competesWith: f.corridor.approachViewId,
+      );
+      expect(r2.navigation.cue.kind, MallCueKind.lost);
+    },
+  );
 }

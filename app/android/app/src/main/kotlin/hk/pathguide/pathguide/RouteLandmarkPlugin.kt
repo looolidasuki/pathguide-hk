@@ -22,6 +22,8 @@ import java.nio.ByteOrder
 import java.security.MessageDigest
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import kotlin.math.ln
+import kotlin.math.pow
 import kotlin.math.sqrt
 
 /**
@@ -41,7 +43,7 @@ class RouteLandmarkPlugin(private val context: Context) : FlutterPlugin {
         private const val TAG = "PathGuideLandmark"
         private const val CHANNEL = "hk.pathguide/route_landmark"
         const val FEATURE_REVISION = "mediapipe-mobilenet-v3-small-embedder-v1"
-        const val PREPROCESS_REVISION = "upright-jpeg-224-rgb-pm1-v1"
+        const val PREPROCESS_REVISION = "upright-jpeg-224-rgb-luma-norm-dual-top60-v2"
         /** Android 版的 OCR 設定序號（與 iOS Vision 的 2/3 分開，見 Dart RouteFeatureProfile）。 */
         const val OCR_REVISION = 1
         private const val MODEL_ASSET = "assets/models/route_landmark_embedder.tflite"
@@ -49,6 +51,7 @@ class RouteLandmarkPlugin(private val context: Context) : FlutterPlugin {
             "bbbb4c51a55a53905af1daec995ca1aae355046f8839bb8c9f5ce9271394bc40"
         private const val INPUT = 224
         private const val DIM = 1024
+        private const val TOP_CROP_FRACTION = 0.60f
         private const val MAX_JPEG = 524288
         private const val MAX_FEATURE = 65536
         private const val MAX_SIDE = 1280
@@ -161,9 +164,17 @@ class RouteLandmarkPlugin(private val context: Context) : FlutterPlugin {
         try {
             if (bitmap.width != width || bitmap.height != height) throw LandmarkError("invalid")
             checkCancelled(id)
-            val embedding = embed(bitmap)
+            val fullEmbedding = embed(bitmap)
             checkCancelled(id)
-            val feature = envelope(embedding)
+            val topHeight = maxOf(1, (bitmap.height * TOP_CROP_FRACTION).toInt())
+            val topBitmap = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, topHeight)
+            val topEmbedding = try {
+                embed(topBitmap)
+            } finally {
+                if (topBitmap !== bitmap) topBitmap.recycle()
+            }
+            checkCancelled(id)
+            val feature = envelope(fullEmbedding, topEmbedding)
             if (feature.size > MAX_FEATURE) throw LandmarkError("invalid")
             // 商場連續比對在非 OCR 週期會傳 includeText=false，跳過 ML Kit OCR 以節省延遲。
             val includeText = args["includeText"] != false
@@ -213,17 +224,72 @@ class RouteLandmarkPlugin(private val context: Context) : FlutterPlugin {
         }
     }
 
-    /** RGB、雙線性拉伸到 224×224、x / 127.5 - 1；輸出 L2 正規化。 */
+    /**
+     * RGB、雙線性拉伸到 224×224，套用零依賴 Rec.601 亮度 2%–98% 拉伸與自動伽馬
+     * 校正（`norm_pure`）抗暗光／背光，再縮放至 [-1, 1]；輸出 L2 正規化 1024 維向量。
+     */
     private fun embed(source: Bitmap): FloatArray {
         val scaled = Bitmap.createScaledBitmap(source, INPUT, INPUT, true)
-        val pixels = IntArray(INPUT * INPUT)
+        val count = INPUT * INPUT
+        val pixels = IntArray(count)
         scaled.getPixels(pixels, 0, INPUT, 0, 0, INPUT, INPUT)
         if (scaled !== source) scaled.recycle()
-        val input = ByteBuffer.allocateDirect(4 * INPUT * INPUT * 3).order(ByteOrder.nativeOrder())
-        for (p in pixels) {
-            input.putFloat(((p shr 16) and 0xFF) / 127.5f - 1f)
-            input.putFloat(((p shr 8) and 0xFF) / 127.5f - 1f)
-            input.putFloat((p and 0xFF) / 127.5f - 1f)
+
+        val luma = FloatArray(count)
+        val hist = IntArray(256)
+        for (i in 0 until count) {
+            val p = pixels[i]
+            val r = (p shr 16) and 0xFF
+            val g = (p shr 8) and 0xFF
+            val b = p and 0xFF
+            val y = 0.299f * r + 0.587f * g + 0.114f * b
+            luma[i] = y
+            hist[y.toInt().coerceIn(0, 255)]++
+        }
+
+        val lowTarget = (count * 0.02f).toInt()
+        val highTarget = (count * 0.98f).toInt()
+        var acc = 0
+        var p2 = 0f
+        var p98 = 255f
+        var foundLow = false
+        for (bin in 0 until 256) {
+            acc += hist[bin]
+            if (!foundLow && acc >= lowTarget) {
+                p2 = bin.toFloat()
+                foundLow = true
+            }
+            if (acc >= highTarget) {
+                p98 = bin.toFloat()
+                break
+            }
+        }
+        val span = maxOf(p98 - p2, 16f)
+
+        var meanSum = 0.0
+        for (i in 0 until count) {
+            meanSum += ((luma[i] - p2) / span).coerceIn(1e-4f, 1f)
+        }
+        val meanY = (meanSum / count).toFloat()
+        val gamma = if (meanY > 0.05f && meanY < 0.95f) {
+            (ln(0.5) / ln(meanY.toDouble())).toFloat().coerceIn(0.45f, 2.2f)
+        } else {
+            1f
+        }
+
+        val input = ByteBuffer.allocateDirect(4 * count * 3).order(ByteOrder.nativeOrder())
+        for (i in 0 until count) {
+            val p = pixels[i]
+            val r = ((p shr 16) and 0xFF).toFloat()
+            val g = ((p shr 8) and 0xFF).toFloat()
+            val b = (p and 0xFF).toFloat()
+            val y = luma[i]
+            val yNorm = ((y - p2) / span).coerceIn(1e-4f, 1f)
+            val yTarget = (if (gamma != 1f) yNorm.pow(gamma) else yNorm) * 255f
+            val scale = (yTarget / maxOf(y, 1f)).coerceIn(0.2f, 4.0f)
+            input.putFloat((r * scale).coerceIn(0f, 255f) / 127.5f - 1f)
+            input.putFloat((g * scale).coerceIn(0f, 255f) / 127.5f - 1f)
+            input.putFloat((b * scale).coerceIn(0f, 255f) / 127.5f - 1f)
         }
         input.rewind()
         val output = Array(1) { FloatArray(DIM) }
@@ -242,16 +308,21 @@ class RouteLandmarkPlugin(private val context: Context) : FlutterPlugin {
         return FloatArray(v.size) { v[it] / norm }
     }
 
-    private fun envelope(embedding: FloatArray): ByteArray {
+    private fun encodeVector(embedding: FloatArray): String {
         val raw = ByteBuffer.allocate(4 * embedding.size).order(ByteOrder.LITTLE_ENDIAN)
         for (x in embedding) raw.putFloat(x)
+        return Base64.encodeToString(raw.array(), Base64.NO_WRAP)
+    }
+
+    private fun envelope(fullEmbedding: FloatArray, topEmbedding: FloatArray): ByteArray {
         val json = JSONObject()
-            .put("schema", 1)
+            .put("schema", 2)
             .put("featureRevision", FEATURE_REVISION)
             .put("preprocessRevision", PREPROCESS_REVISION)
             .put("modelSha256", MODEL_SHA256)
-            .put("dim", embedding.size)
-            .put("embedding", Base64.encodeToString(raw.array(), Base64.NO_WRAP))
+            .put("dim", fullEmbedding.size)
+            .put("embedding", encodeVector(fullEmbedding))
+            .put("topEmbedding", encodeVector(topEmbedding))
         return json.toString().toByteArray(Charsets.UTF_8)
     }
 
@@ -280,31 +351,41 @@ class RouteLandmarkPlugin(private val context: Context) : FlutterPlugin {
         val distances = references.map { ref ->
             checkCancelled(id)
             val r = decode(ref)
-            var dot = 0.0
-            for (i in q.indices) dot += q[i] * r[i]
-            // 數值誤差可令 cos 略大於 1；距離不能為負。
-            maxOf(0.0, 1.0 - dot)
+            minOf(cosineDistance(q.first, r.first), cosineDistance(q.second, r.second))
         }
         return mapOf("status" to "ok", "distances" to distances)
     }
 
-    /** 只接受本版本、本模型產生的特徵；iOS 或其他版本一律 incompatible。 */
-    private fun decode(bytes: ByteArray): FloatArray {
-        val json = runCatching { JSONObject(String(bytes, Charsets.UTF_8)) }
-            .getOrElse { throw LandmarkError("incompatible") }
-        if (json.optInt("schema") != 1 ||
-            json.optString("featureRevision") != FEATURE_REVISION ||
-            json.optString("preprocessRevision") != PREPROCESS_REVISION ||
-            json.optString("modelSha256") != MODEL_SHA256 ||
-            json.optInt("dim") != DIM
-        ) throw LandmarkError("incompatible")
-        val raw = runCatching { Base64.decode(json.getString("embedding"), Base64.NO_WRAP) }
+    private fun cosineDistance(a: FloatArray, b: FloatArray): Double {
+        var dot = 0.0
+        for (i in a.indices) dot += a[i] * b[i]
+        // 數值誤差可令 cos 略大於 1；距離不能為負。
+        return maxOf(0.0, 1.0 - dot)
+    }
+
+    private fun decodeVector(encoded: String): FloatArray {
+        val raw = runCatching { Base64.decode(encoded, Base64.NO_WRAP) }
             .getOrElse { throw LandmarkError("invalid") }
         if (raw.size != 4 * DIM) throw LandmarkError("invalid")
         val buf = ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN)
         return FloatArray(DIM) { buf.getFloat() }.also { v ->
             if (v.any { !it.isFinite() }) throw LandmarkError("invalid")
         }
+    }
+
+    /** 只接受本版本、本模型產生的雙通道特徵；iOS 或舊版一律 incompatible。 */
+    private fun decode(bytes: ByteArray): Pair<FloatArray, FloatArray> {
+        val json = runCatching { JSONObject(String(bytes, Charsets.UTF_8)) }
+            .getOrElse { throw LandmarkError("incompatible") }
+        if (json.optInt("schema") != 2 ||
+            json.optString("featureRevision") != FEATURE_REVISION ||
+            json.optString("preprocessRevision") != PREPROCESS_REVISION ||
+            json.optString("modelSha256") != MODEL_SHA256 ||
+            json.optInt("dim") != DIM
+        ) throw LandmarkError("incompatible")
+        val full = decodeVector(json.optString("embedding"))
+        val top = decodeVector(json.optString("topEmbedding"))
+        return full to top
     }
 
     private fun sha256(bytes: ByteArray): String =

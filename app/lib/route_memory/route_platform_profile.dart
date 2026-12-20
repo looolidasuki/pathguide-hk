@@ -63,16 +63,20 @@ class RouteFeatureProfile {
     ocrRevisions: {2, 3},
   );
 
-  /// Android MediaPipe MobileNetV3-small image embedder on LiteRT; cosine
-  /// distance (1 - cos) of L2-normalised 1024-d embeddings, range 0..2.
+  /// Android MediaPipe MobileNetV3-small image embedder on LiteRT; dual-channel
+  /// (`full` + `top60` signage ROI) with zero-dependency Rec.601 luma p2–p98
+  /// stretch + auto-gamma normalization (`norm_pure`), taking `min(1 - cos)`
+  /// across both channels (range 0..2).
   ///
-  /// 2026-11-23 provisional thresholds from a desk check only (same view with
-  /// 8% crop and 15% darker: mean 0.16, worst 0.21; different photos mean
-  /// 0.70). Not field-calibrated; route images must recalibrate them.
+  /// 2026-12-20 calibrated on 6 Hong Kong mall POV videos (720 frames,
+  /// `verification/mall-preprocessing-roi-eval-20261220.json`): maxDistance 0.30,
+  /// minGap 0.09 (63.3% 2-frame recall, 0 wrong-landmark FP, 0.33% cross-mall
+  /// 2-frame FPR, 66.7% low-light recall). Still offline video evidence; real
+  /// device CF1–CF4 field acceptance remains required.
   static const androidEmbedder = RouteFeatureProfile._(
     featureRevision: 'mediapipe-mobilenet-v3-small-embedder-v1',
-    preprocessRevision: 'upright-jpeg-224-rgb-pm1-v1',
-    maxDistance: 0.35,
+    preprocessRevision: 'upright-jpeg-224-rgb-luma-norm-dual-top60-v2',
+    maxDistance: 0.30,
     minGap: 0.09,
     duplicateDistance: 0.09,
     ocrRevisions: {1},
