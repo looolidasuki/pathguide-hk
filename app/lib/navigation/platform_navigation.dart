@@ -10,6 +10,8 @@ import '../menu/menu_reader.dart';
 import '../platform/app_attestation.dart';
 import 'navigation_models.dart';
 import 'navigation_services.dart';
+import 'osm_navigation_service.dart';
+import 'osm_route_map.dart';
 
 final _elapsed = Stopwatch()..start();
 Duration navigationNow() => _elapsed.elapsed;
@@ -250,23 +252,57 @@ class AndroidSpeechInput implements SpeechInputService {
 
 class NavigationPlatform {
   NavigationPlatform({
-    required this.services,
+    required this.searchService,
+    required this.routeService,
+    required this.locationService,
     required this.speech,
     required this.map,
   });
-  final NativeNavigationServices services;
+  final PlaceSearchService searchService;
+  final WalkingRouteService routeService;
+  final LocationService locationService;
   final SpeechInputService speech;
   final Widget Function(WalkingRoute?, Place?) map;
   factory NavigationPlatform.create() {
     final android = !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
-    final provider = android ? MapProvider.google : MapProvider.apple;
+    if (android) {
+      const useGoogle = bool.fromEnvironment('NAVIGATION_GOOGLE_ENABLED');
+      if (useGoogle) {
+        final native = NativeNavigationServices(MapProvider.google);
+        return NavigationPlatform(
+          searchService: native,
+          routeService: native,
+          locationService: native,
+          speech: AndroidSpeechInput(),
+          map: (route, place) => NavigationMap(
+            provider: MapProvider.google,
+            route: route,
+            destination: place,
+          ),
+        );
+      }
+      final osm = OsmNavigationServices(
+        location: NativeNavigationServices(MapProvider.osm),
+      );
+      return NavigationPlatform(
+        searchService: osm,
+        routeService: osm,
+        locationService: osm,
+        speech: AndroidSpeechInput(),
+        map: (route, place) => OsmRouteMap(route: route, destination: place),
+      );
+    }
+    final apple = NativeNavigationServices(MapProvider.apple);
     return NavigationPlatform(
-      services: NativeNavigationServices(provider),
-      speech: android
-          ? AndroidSpeechInput()
-          : MenuSpeechInput(NativeMenuReader()),
-      map: (route, place) =>
-          NavigationMap(provider: provider, route: route, destination: place),
+      searchService: apple,
+      routeService: apple,
+      locationService: apple,
+      speech: MenuSpeechInput(NativeMenuReader()),
+      map: (route, place) => NavigationMap(
+        provider: MapProvider.apple,
+        route: route,
+        destination: place,
+      ),
     );
   }
 }
@@ -285,6 +321,9 @@ class NavigationMap extends StatelessWidget {
   Widget build(BuildContext context) {
     if (route != null && route!.provider != provider) {
       return const Text('地圖與路線來源不符。');
+    }
+    if (provider == MapProvider.osm) {
+      return OsmRouteMap(route: route, destination: destination);
     }
     final params = <String, Object?>{
       'route': route?.toMap(),

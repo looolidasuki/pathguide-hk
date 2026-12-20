@@ -64,9 +64,9 @@ class _NavigationPageState extends State<NavigationPage>
   late final _nav =
       widget.controller ??
       NavigationController(
-        searchService: _platform.services,
-        routeService: _platform.services,
-        location: _platform.services,
+        searchService: _platform.searchService,
+        routeService: _platform.routeService,
+        location: _platform.locationService,
         store: SecureDestinationStore(),
         clock: navigationNow,
       );
@@ -504,8 +504,10 @@ class _NavigationPageState extends State<NavigationPage>
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const AppText(
-              '搜尋及路線查詢會把查詢字詞、起點和目的地傳送至 Apple 或 Google。Android 路線會經本專案的代理服務；不保存行走軌跡。收藏只保存在此手機。步行路線的樓梯、升降機及入口未經實地核實。',
+            AppText(
+              _nav.searchService.provider == MapProvider.osm
+                  ? '搜尋及路線查詢會把查詢字詞、起點和目的地傳送至 OpenStreetMap（Nominatim／OSRM 免費開源服務），毋須 Google Maps API 金鑰；本 App 不保存行走軌跡。收藏只保存在此手機。步行路線的樓梯、升降機及入口未經實地核實。'
+                  : '搜尋及路線查詢會把查詢字詞、起點和目的地傳送至 Apple 或 Google。Android 路線會經本專案的代理服務；不保存行走軌跡。收藏只保存在此手機。步行路線的樓梯、升降機及入口未經實地核實。',
             ),
             TextButton(
               onPressed: () => launchUrl(
@@ -843,6 +845,8 @@ class _NavigationPageState extends State<NavigationPage>
                   ),
                   if (nav.searchService.provider == MapProvider.google)
                     const AppText('搜尋資料：Google Maps'),
+                  if (nav.searchService.provider == MapProvider.osm)
+                    const AppText('搜尋及步行路線：OpenStreetMap / OSRM（免費開源）'),
                   for (final result in nav.results)
                     ListTile(
                       title: Text(result.name),

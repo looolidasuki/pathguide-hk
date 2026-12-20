@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-enum MapProvider { apple, google }
+enum MapProvider { apple, google, osm }
 
 class NavigationFailure implements Exception {
   const NavigationFailure(this.code, this.message);

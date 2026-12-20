@@ -71,14 +71,20 @@ class SavedDestination {
         id: place.id,
         label: label,
         savedAt: DateTime.now().toUtc(),
-        applePlace: place.provider == MapProvider.apple ? place : null,
+        applePlace:
+            place.provider == MapProvider.apple ||
+                place.provider == MapProvider.osm
+            ? place
+            : null,
       );
   factory SavedDestination.fromMap(Map m) => SavedDestination(
     provider: MapProvider.values.byName(m['provider'] as String),
     id: m['id'] as String,
     label: m['label'] as String,
     savedAt: DateTime.parse(m['savedAt'] as String),
-    applePlace: m['provider'] == 'apple' && m['place'] != null
+    applePlace:
+        (m['provider'] == 'apple' || m['provider'] == 'osm') &&
+            m['place'] != null
         ? Place.fromMap(m['place'] as Map)
         : null,
   );
@@ -87,7 +93,8 @@ class SavedDestination {
     'id': id,
     'label': label,
     'savedAt': savedAt.toIso8601String(),
-    if (provider == MapProvider.apple && applePlace != null)
+    if ((provider == MapProvider.apple || provider == MapProvider.osm) &&
+        applePlace != null)
       'place': applePlace!.toMap(),
   };
 }
