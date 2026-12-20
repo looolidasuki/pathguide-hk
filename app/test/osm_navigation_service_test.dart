@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pathguide/navigation/navigation_controller.dart';
 import 'package:pathguide/navigation/navigation_models.dart';
@@ -62,6 +64,18 @@ class _MemoryDestinationStore implements DestinationStore {
     _fav = List.of(favorites);
     _rec = List.of(recent);
   }
+}
+
+final _transparentPng = base64Decode(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+);
+
+class _TransparentTileProvider extends TileProvider {
+  _TransparentTileProvider();
+
+  @override
+  ImageProvider getImage(TileCoordinates coordinates, TileLayer options) =>
+      MemoryImage(Uint8List.fromList(_transparentPng));
 }
 
 void main() {
@@ -389,7 +403,7 @@ void main() {
     controller.dispose();
   });
 
-  testWidgets('OsmRouteMap renders preview card with accessible semantics', (tester) async {
+  testWidgets('OsmRouteMap renders FlutterMap with OSM tiles, polyline, live GPS dot, and semantics', (tester) async {
     const dest = Place(
       provider: MapProvider.osm,
       id: 'osm:node:1',
@@ -409,17 +423,65 @@ void main() {
     );
 
     await tester.pumpWidget(
-      const MaterialApp(
+      MaterialApp(
         home: Scaffold(
-          body: OsmRouteMap(route: route, destination: dest),
+          body: OsmRouteMap(
+            route: route,
+            destination: dest,
+            currentPosition: const Coordinate(22.3180, 114.1689),
+            currentAccuracyMeters: 12,
+            tileProvider: _TransparentTileProvider(),
+          ),
         ),
       ),
     );
+    await tester.pump();
+
     expect(find.byType(OsmRouteMap), findsOneWidget);
+    expect(find.byType(FlutterMap), findsOneWidget);
+    expect(find.byType(PolylineLayer), findsOneWidget);
+    expect(find.byType(CircleLayer), findsOneWidget);
+    expect(find.byType(MarkerLayer), findsOneWidget);
     expect(find.text('© OpenStreetMap'), findsOneWidget);
     expect(
       find.bySemanticsLabel('OpenStreetMap 步行路線預覽；文字指示及操作在地圖下方。'),
       findsOneWidget,
     );
+  });
+
+  testWidgets('OsmRouteMap renders offline fallback canvas with live GPS position', (tester) async {
+    const dest = Place(
+      provider: MapProvider.osm,
+      id: 'osm:node:1',
+      name: '朗豪坊',
+      address: '旺角',
+      coordinate: destCoord,
+    );
+    const route = WalkingRoute(
+      provider: MapProvider.osm,
+      id: 'osm-test-fallback',
+      polyline: [origin, Coordinate(22.3180, 114.1689), destCoord],
+      steps: [
+        RouteStep(instructions: '出發', polyline: [origin, destCoord]),
+      ],
+      distance: 320,
+      duration: 256,
+    );
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: OsmRouteMap(
+            route: route,
+            destination: dest,
+            currentPosition: Coordinate(22.3180, 114.1689),
+            useFallbackCanvas: true,
+          ),
+        ),
+      ),
+    );
+    expect(find.byType(FlutterMap), findsNothing);
+    expect(find.byType(CustomPaint), findsWidgets);
+    expect(find.text('© OpenStreetMap'), findsOneWidget);
   });
 }

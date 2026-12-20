@@ -24,6 +24,7 @@ import 'navigation_controller.dart';
 import 'navigation_models.dart';
 import 'navigation_help.dart';
 import 'navigation_services.dart';
+import 'osm_route_map.dart';
 import 'platform_navigation.dart';
 
 enum _EndChoice { finish, indoor }
@@ -885,7 +886,17 @@ class _NavigationPageState extends State<NavigationPage>
                     AppText(
                       '全程約 ${route.distance.round()} 米，出發預估約 ${(route.duration / 60).ceil()} 分鐘。',
                     ),
-                    (widget.mapBuilder ?? _platform.map)(route, place),
+                    if (widget.mapBuilder != null)
+                      widget.mapBuilder!(route, place)
+                    else if (nav.searchService.provider == MapProvider.osm)
+                      OsmRouteMap(
+                        route: route,
+                        destination: place,
+                        currentPosition: nav.fix?.coordinate,
+                        currentAccuracyMeters: nav.fix?.accuracy,
+                      )
+                    else
+                      _platform.map(route, place),
                     for (final notice in route.notices) Text(notice),
                     if (nav.progress != null && hasTask) ...[
                       AppText(
