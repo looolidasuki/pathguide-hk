@@ -1,0 +1,66 @@
+{
+  "evaluationType": "6-mall-production-MallNavigation-e2e-video-replay",
+  "date": "2026-12-20",
+  "mallCount": 6,
+  "scenarios": {
+    "clean_legacy_raw": {
+      "malls": 6,
+      "anchoredMalls": 4,
+      "arrivedMalls": 3,
+      "avgNodesReachedOutOf5": 2.83,
+      "totalPrepareTurns": 2,
+      "totalTurnsFired": 6,
+      "totalMidJourneyLost": 7
+    },
+    "clean_v2_dual": {
+      "malls": 6,
+      "anchoredMalls": 4,
+      "arrivedMalls": 3,
+      "avgNodesReachedOutOf5": 2.5,
+      "totalPrepareTurns": 2,
+      "totalTurnsFired": 3,
+      "totalMidJourneyLost": 5
+    },
+    "low_light_legacy_raw": {
+      "malls": 6,
+      "anchoredMalls": 1,
+      "arrivedMalls": 0,
+      "avgNodesReachedOutOf5": 0.17,
+      "totalPrepareTurns": 0,
+      "totalTurnsFired": 0,
+      "totalMidJourneyLost": 1
+    },
+    "low_light_v2_dual": {
+      "malls": 6,
+      "anchoredMalls": 4,
+      "arrivedMalls": 3,
+      "avgNodesReachedOutOf5": 2.5,
+      "totalPrepareTurns": 2,
+      "totalTurnsFired": 3,
+      "totalMidJourneyLost": 5
+    },
+    "day3_hard_v2_static": {
+      "malls": 6,
+      "anchoredMalls": 5,
+      "arrivedMalls": 1,
+      "avgNodesReachedOutOf5": 2.5,
+      "totalPrepareTurns": 3,
+      "totalTurnsFired": 3,
+      "totalMidJourneyLost": 8
+    },
+    "day3_hard_v2_adapted": {
+      "malls": 6,
+      "anchoredMalls": 5,
+      "arrivedMalls": 3,
+      "avgNodesReachedOutOf5": 2.67,
+      "totalPrepareTurns": 4,
+      "totalTurnsFired": 3,
+      "totalMidJourneyLost": 7
+    }
+  },
+  "stationaryLookAroundSafety": {
+    "mallsTested": 6,
+    "falseReroutes": 0,
+    "falseArrivals": 0
+  }
+}

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
@@ -96,8 +97,49 @@ class MallCamera extends ChangeNotifier with WidgetsBindingObserver {
   Future<MallCapture?> photograph({bool includeText = false}) =>
       _capture((capture, _) async => capture, includeText: includeText);
 
-  Future<({MallObservation observation, String? walkingStatus})?> observe(
-    Map<String, Uint8List> references, {
+  /// Compares [query] against multi-view template lists while respecting the
+  /// native 64-reference per-call limit, reducing each `viewId` to its minimum
+  /// distance across all templates.
+  @visibleForTesting
+  static Future<Map<String, double>> compareMultiViewTemplates(
+    Uint8List query,
+    Map<String, List<Uint8List>> references,
+    Future<List<double>> Function(Uint8List query, List<Uint8List> batch)
+    compareBatch, {
+    int maxBatchSize = 64,
+  }) async {
+    final flatKeys = <String>[];
+    final flatFeatures = <Uint8List>[];
+    for (final entry in references.entries) {
+      for (final feature in entry.value) {
+        flatKeys.add(entry.key);
+        flatFeatures.add(feature);
+      }
+    }
+    final byView = <String, double>{};
+    for (var offset = 0; offset < flatFeatures.length; offset += maxBatchSize) {
+      final end = math.min(offset + maxBatchSize, flatFeatures.length);
+      final distances = await compareBatch(
+        query,
+        flatFeatures.sublist(offset, end),
+      );
+      for (var i = 0; i < distances.length; i++) {
+        final key = flatKeys[offset + i];
+        final d = distances[i];
+        final existing = byView[key];
+        if (existing == null || d < existing) {
+          byView[key] = d;
+        }
+      }
+    }
+    return byView;
+  }
+
+  Future<
+    ({MallObservation observation, String? walkingStatus, Uint8List feature})?
+  >
+  observe(
+    Map<String, List<Uint8List>> references, {
     required Map<String, Uint8List> entranceImages,
     required bool hasSigns,
   }) {
@@ -108,15 +150,12 @@ class MallCamera extends ChangeNotifier with WidgetsBindingObserver {
     if (readText) _lastTextAt = now;
     return _capture((capture, at) async {
       if (now - at > MallNavigation.maximumFrameAge) return null;
-      final distances = await _analyzer.compare(
+      final byView = await compareMultiViewTemplates(
         capture.analysis.feature,
-        references.values.toList(growable: false),
+        references,
+        _analyzer.compare,
       );
       final fields = capture.frame.observation;
-      final byView = Map<String, double>.fromIterables(
-        references.keys,
-        distances,
-      );
       final motion = fields['stationaryHostSeconds'],
           captured = fields['capturedHostSeconds'];
       final still =
@@ -151,6 +190,7 @@ class MallCamera extends ChangeNotifier with WidgetsBindingObserver {
               : null,
         ),
         walkingStatus: fields['walkingStatus'] as String?,
+        feature: capture.analysis.feature,
       );
     }, includeText: readText);
   }

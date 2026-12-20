@@ -9,6 +9,7 @@ import '../navigation/navigation_help.dart';
 import '../navigation/route_speech.dart';
 import '../settings/app_settings.dart';
 import '../tts/flutter_tts_speaker.dart';
+import 'mall_adaptation_store.dart';
 import 'mall_camera.dart';
 import 'mall_map.dart';
 import 'mall_navigation.dart';
@@ -25,6 +26,7 @@ class MallGuidancePage extends StatefulWidget {
     required this.startId,
     required this.shopId,
     this.previewBuilder,
+    this.adaptationStore,
   });
 
   final AppSettings settings;
@@ -32,6 +34,7 @@ class MallGuidancePage extends StatefulWidget {
   final MallSavedMap saved;
   final String startId, shopId;
   final WidgetBuilder? previewBuilder;
+  final MallAdaptationStore? adaptationStore;
 
   @override
   State<MallGuidancePage> createState() => _MallGuidancePageState();
@@ -47,7 +50,10 @@ class _MallGuidancePageState extends State<MallGuidancePage>
   );
   late final _camera = MallCamera();
   late final Map<String, Uint8List> _references;
+  late Map<String, List<Uint8List>> _multiReferences;
   late final Map<String, Uint8List> _entranceImages;
+  MallAdaptationStore? _adaptationStore;
+  final Set<String> _sessionAdmittedViews = {};
   @override
   late final FlutterTtsSpeaker routeSpeaker;
   late MallCue _displayCue;
@@ -73,6 +79,9 @@ class _MallGuidancePageState extends State<MallGuidancePage>
     _references = {
       for (final id in _navigation.allReferenceIds)
         id: _saved.media[features[id]]!,
+    };
+    _multiReferences = {
+      for (final entry in _references.entries) entry.key: [entry.value],
     };
     final doorViews = {
       for (final edgeId in shop.entrances.keys)
@@ -104,7 +113,46 @@ class _MallGuidancePageState extends State<MallGuidancePage>
     super.dispose();
   }
 
+  Future<MallAdaptationStore?> _tryOpenAdaptationStore() async {
+    try {
+      return await MallAdaptationStore.open();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _recordAdaptation(
+    MallConfirmationEvent conf,
+    Uint8List feature,
+  ) async {
+    final store = _adaptationStore;
+    if (store == null || _ending) return;
+    try {
+      final updated = await store.recordConfirmation(
+        mallId: _saved.map.id,
+        viewId: conf.viewId,
+        feature: feature,
+        distance: conf.distance,
+        completedSegmentId: conf.completedSegmentId,
+        segmentSteps: conf.segmentSteps,
+        sessionAdmittedViews: _sessionAdmittedViews,
+      );
+      if (!mounted || _ending) return;
+      _multiReferences = updated.mergeWithBase(_references);
+    } catch (_) {
+      // Adaptation is strictly best-effort and never interrupts guidance.
+    }
+  }
+
   Future<void> _start() async {
+    final store = widget.adaptationStore ?? await _tryOpenAdaptationStore();
+    if (store != null && mounted && !_ending) {
+      _adaptationStore = store;
+      final snapshot = await store.load(_saved.map.id);
+      if (mounted && !_ending) {
+        _multiReferences = snapshot.mergeWithBase(_references);
+      }
+    }
     await _camera.start(_saved.map.id, _saved.version, walking: true);
     if (!mounted || _ending) return;
     if (!_camera.running) {
@@ -162,7 +210,7 @@ class _MallGuidancePageState extends State<MallGuidancePage>
     _polling = true;
     try {
       final floorRefs = {
-        for (final id in _navigation.referenceIds) id: _references[id]!,
+        for (final id in _navigation.referenceIds) id: _multiReferences[id]!,
       };
       final result = await _camera.observe(
         floorRefs,
@@ -187,6 +235,10 @@ class _MallGuidancePageState extends State<MallGuidancePage>
       }
       if (_walkingWarning != null) return;
       _navigation.observe(result.observation, now: _camera.now);
+      if (_navigation.lastConfirmation case final conf?
+          when _adaptationStore != null) {
+        unawaited(_recordAdaptation(conf, result.feature));
+      }
       _refresh();
     } finally {
       _polling = false;
