@@ -48,7 +48,7 @@
 [CmdletBinding()]
 param(
     [switch]$Check,
-    [string]$SourceRef = 'v1.12.2+32-android-sync.6'
+    [string]$SourceRef = 'v1.12.2+32-android-sync.12'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -155,7 +155,16 @@ $overlayFiles = @(
     'app/android/app/src/test/resources/camera_preprocess/down_r90.expected_f32le',
     'app/android/app/src/test/resources/camera_preprocess/down_r90.raw_rgb',
     'app/android/app/src/test/resources/camera_preprocess/up_r270.expected_f32le',
-    'app/android/app/src/test/resources/camera_preprocess/up_r270.raw_rgb'
+    'app/android/app/src/test/resources/camera_preprocess/up_r270.raw_rgb',
+    'app/lib/mall/mall_adaptation_store.dart',
+    'app/test/mall_adaptation_store_test.dart',
+    'app/test/mall_video_e2e_replay_test.dart',
+    'app/lib/navigation/osm_navigation_service.dart',
+    'app/lib/navigation/osm_route_map.dart',
+    'app/lib/navigation/osm_tile_cache.dart',
+    'app/test/osm_navigation_service_test.dart',
+    'app/lib/menu/smart_reading_service.dart',
+    'app/test/smart_reading_r1_r4_test.dart'
 )
 foreach ($f in $overlayFiles) { Restore-OverlayFile $f }
 

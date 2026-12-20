@@ -63,8 +63,13 @@ typedef _Approach = ({MallSegment edge, Duration time, int? steps});
 /// Shared by live iPhone observations and deterministic replays. Only the
 /// recorded start pose and direction-specific sequences can establish position.
 class MallNavigation {
-  MallNavigation(MallMap map, {required this.startId, required this.shopId})
-    : _map = map {
+  MallNavigation(
+    MallMap map, {
+    required this.startId,
+    required this.shopId,
+    Map<String, int> segmentStepWeights = const {},
+  }) : _map = map,
+       _segmentStepWeights = Map.unmodifiable(segmentStepWeights) {
     final floor = map.anchorNode(startId)?.floorId;
     final shop = map.shops[shopId];
     if (!map.startingApproaches.contains(startId) ||
@@ -80,7 +85,11 @@ class MallNavigation {
       for (final f in map.floors.keys) ...map.localizationViews(f),
     ]);
     _loadFloor(floor);
-    _routePlan = map.planRoute(startId, shopId);
+    _routePlan = map.planRoute(
+      startId,
+      shopId,
+      segmentStepWeights: _segmentStepWeights,
+    );
     _set(_routePlan == null ? MallCueKind.unmapped : MallCueKind.seeking);
   }
 
@@ -91,6 +100,7 @@ class MallNavigation {
   static const _minimumSteps = 2;
 
   MallMap _map;
+  Map<String, int> _segmentStepWeights;
   final String startId, shopId;
   late final List<String> allReferenceIds;
   late String _currentFloorId;
@@ -548,6 +558,17 @@ class MallNavigation {
     _accept(anchor, frame, first: _incomingId == null);
   }
 
+  /// Updates learned median step weights for Dijkstra planning without
+  /// resetting the current anchor or interrupting an active cue.
+  void updateSegmentWeights(Map<String, int> weights) {
+    _segmentStepWeights = Map.unmodifiable(weights);
+    _routePlan = _map.planRoute(
+      _incomingId ?? startId,
+      shopId,
+      segmentStepWeights: _segmentStepWeights,
+    );
+  }
+
   void _accept(
     String anchor,
     MallObservation frame, {
@@ -565,7 +586,11 @@ class MallNavigation {
     _requiresAnchor = false;
     _anchorCandidateAt = null;
     _pendingLift = null;
-    _routePlan = _map.planRoute(anchor, shopId);
+    _routePlan = _map.planRoute(
+      anchor,
+      shopId,
+      segmentStepWeights: _segmentStepWeights,
+    );
     final viewId = _map.anchorView(anchor);
     final dist = viewId == null ? null : frame.distances[viewId];
     if (viewId != null && dist != null && dist.isFinite) {
@@ -788,7 +813,11 @@ class MallNavigation {
     }
     _map = map;
     _evidenceAfter = now ?? _lastFrameAt;
-    _routePlan = _map.planRoute(_incomingId ?? startId, shopId);
+    _routePlan = _map.planRoute(
+      _incomingId ?? startId,
+      shopId,
+      segmentStepWeights: _segmentStepWeights,
+    );
     _requireNewAnchor();
     _set(MallCueKind.passageClosed, landmark: lastConfirmed?.name);
   }

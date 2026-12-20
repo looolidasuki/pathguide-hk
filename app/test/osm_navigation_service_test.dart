@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -10,6 +11,7 @@ import 'package:pathguide/navigation/navigation_models.dart';
 import 'package:pathguide/navigation/navigation_services.dart';
 import 'package:pathguide/navigation/osm_navigation_service.dart';
 import 'package:pathguide/navigation/osm_route_map.dart';
+import 'package:pathguide/navigation/osm_tile_cache.dart';
 
 class _FakeLocation implements LocationService {
   _FakeLocation(this.origin);
@@ -483,5 +485,58 @@ void main() {
     expect(find.byType(FlutterMap), findsNothing);
     expect(find.byType(CustomPaint), findsWidgets);
     expect(find.text('© OpenStreetMap'), findsOneWidget);
+  });
+
+  test('DiskCachedOsmTileProvider caches PNGs, serves offline, falls back on stale, and rejects non-PNG', () async {
+    final dir = Directory.systemTemp.createTempSync('osm_tile_cache_test_');
+    addTearDown(() {
+      if (dir.existsSync()) dir.deleteSync(recursive: true);
+    });
+    var fetches = 0;
+    var failNetwork = false;
+    final provider = DiskCachedOsmTileProvider(
+      cacheDir: dir,
+      ttl: const Duration(hours: 1),
+      fetcher: (uri) async {
+        fetches++;
+        if (failNetwork) throw const SocketException('offline');
+        return Uint8List.fromList(_transparentPng);
+      },
+    );
+    const coords = TileCoordinates(1676, 898, 11);
+    final uri = Uri.parse('https://tile.openstreetmap.org/11/1676/898.png');
+
+    // First load: miss -> fetches and writes to disk
+    final b1 = await provider.loadTileBytes(coords, uri);
+    expect(DiskCachedOsmTileProvider.isValidPng(b1), isTrue);
+    expect(fetches, 1);
+
+    // Second load: fresh hit -> zero network calls
+    final b2 = await provider.loadTileBytes(coords, uri);
+    expect(b2, b1);
+    expect(fetches, 1);
+
+    // Stale cache + network failure -> falls back to stale PNG
+    failNetwork = true;
+    final b3 = await provider.loadTileBytes(
+      coords,
+      uri,
+      now: DateTime.now().add(const Duration(hours: 5)),
+    );
+    expect(b3, b1);
+    expect(fetches, 2);
+
+    // Non-PNG payload rejected on uncached tile
+    final badProvider = DiskCachedOsmTileProvider(
+      cacheDir: dir,
+      fetcher: (_) async => Uint8List.fromList(utf8.encode('<html>err</html>')),
+    );
+    await expectLater(
+      badProvider.loadTileBytes(
+        const TileCoordinates(1, 2, 3),
+        Uri.parse('https://tile.openstreetmap.org/3/1/2.png'),
+      ),
+      throwsA(isA<FormatException>()),
+    );
   });
 }

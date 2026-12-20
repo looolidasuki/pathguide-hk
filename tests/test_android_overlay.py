@@ -332,3 +332,37 @@ def test_route_store_tests_are_not_skipped_on_windows(rel: str):
     text = (APP / rel).read_text(encoding="utf-8")
     assert "destructiveTest(" not in text
     assert "_winLockSkip" not in text
+
+
+@pytest.mark.parametrize(
+    "rel",
+    [
+        "app/lib/mall/mall_adaptation_store.dart",
+        "app/test/mall_adaptation_store_test.dart",
+        "app/test/mall_video_e2e_replay_test.dart",
+        "app/lib/navigation/osm_navigation_service.dart",
+        "app/lib/navigation/osm_route_map.dart",
+        "app/lib/navigation/osm_tile_cache.dart",
+        "app/test/osm_navigation_service_test.dart",
+        "app/lib/menu/smart_reading_service.dart",
+        "app/test/smart_reading_r1_r4_test.dart",
+    ],
+)
+def test_sync12_files_registered_in_overlay_script(rel: str):
+    assert (REPO_ROOT / rel).exists(), f"{rel} 不存在"
+    overlay_text = (REPO_ROOT / "scripts/apply_android_overlay.ps1").read_text(
+        encoding="utf-8-sig"
+    )
+    assert f"'{rel}'" in overlay_text
+
+
+def test_landmark_v2_and_native_gps_invariants():
+    landmark = (
+        ANDROID / "kotlin/hk/pathguide/pathguide/RouteLandmarkPlugin.kt"
+    ).read_text(encoding="utf-8")
+    assert "upright-jpeg-224-rgb-luma-norm-dual-top60-v2" in landmark
+
+    nav = (
+        ANDROID / "kotlin/hk/pathguide/pathguide/NavigationPlugin.kt"
+    ).read_text(encoding="utf-8")
+    assert "LocationManager" in nav

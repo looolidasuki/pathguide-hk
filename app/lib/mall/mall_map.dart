@@ -470,15 +470,75 @@ class MallMap {
         .toList();
   }
 
-  /// BFS over verified arrivals, supporting both same-floor corridors and
-  /// directed cross-floor elevator connectors.
+  /// Plans a route over verified arrivals, supporting both same-floor corridors
+  /// and directed cross-floor elevator connectors.
+  ///
+  /// Uses unweighted BFS when [segmentStepWeights] is empty, or weighted
+  /// Dijkstra using learned real-world median step counts otherwise.
   List<MallRouteStep>? planRoute(
     String incomingId,
     String shopId, {
     bool includeBlocked = false,
+    Map<String, int> segmentStepWeights = const {},
   }) {
     final shop = shops[shopId];
     if (shop == null || anchorNode(incomingId) == null) {
+      return null;
+    }
+    if (segmentStepWeights.isNotEmpty) {
+      const defaultSegmentCost = 30;
+      const defaultLiftCost = 40;
+      final previous = <String, String?>{incomingId: null};
+      final bestCost = <String, int>{incomingId: 0};
+      final frontier = <String>{incomingId};
+      while (frontier.isNotEmpty) {
+        String? current;
+        var currentCost = 1 << 30;
+        for (final candidate in frontier) {
+          final c = bestCost[candidate]!;
+          if (c < currentCost) {
+            currentCost = c;
+            current = candidate;
+          }
+        }
+        frontier.remove(current);
+        final id = current!;
+        if (shop.entrances.containsKey(id) &&
+            (includeBlocked || segments[id]?.blocked == false)) {
+          final steps = <MallRouteStep>[];
+          for (String? step = id; previous[step] != null; step = previous[step]) {
+            if (segments[step] case final segment?) {
+              steps.add(MallWalkStep(segment));
+            } else if (connectors[step] case final connector?) {
+              steps.add(MallLiftStep(connector));
+            }
+          }
+          return steps.reversed.toList(growable: false);
+        }
+        for (final segment in outgoing(id, includeBlocked: includeBlocked)) {
+          final learned = segmentStepWeights[segment.id];
+          final edgeCost = (learned != null && learned > 0)
+              ? learned
+              : defaultSegmentCost;
+          final nextCost = currentCost + edgeCost;
+          if (nextCost < (bestCost[segment.id] ?? (1 << 30))) {
+            bestCost[segment.id] = nextCost;
+            previous[segment.id] = id;
+            frontier.add(segment.id);
+          }
+        }
+        for (final connector in outgoingConnectors(
+          id,
+          includeBlocked: includeBlocked,
+        )) {
+          final nextCost = currentCost + defaultLiftCost;
+          if (nextCost < (bestCost[connector.id] ?? (1 << 30))) {
+            bestCost[connector.id] = nextCost;
+            previous[connector.id] = id;
+            frontier.add(connector.id);
+          }
+        }
+      }
       return null;
     }
     final previous = <String, String?>{incomingId: null};

@@ -14,6 +14,7 @@ import 'menu_controller.dart';
 import 'menu_document.dart';
 import 'reading_sections.dart';
 import 'menu_reader.dart';
+import 'smart_reading_service.dart';
 
 /// 線上語音是哪一家（**廠商名**，讓句子自然接上「的線上語音服務」）。
 ///
@@ -37,12 +38,16 @@ class MenuPage extends StatefulWidget {
     this.generalReading = false,
     this.reader,
     this.speaker,
+    this.smartReading,
+    this.currentImageBytes,
   });
   final AppSettings settings;
   final VoidCallback onBack;
   final bool generalReading;
   final MenuReader? reader;
   final Speaker? speaker;
+  final SmartReadingService? smartReading;
+  final Uint8List? Function()? currentImageBytes;
   @override
   State<MenuPage> createState() => _MenuPageState();
 }
@@ -59,6 +64,11 @@ class _MenuPageState extends State<MenuPage> with WidgetsBindingObserver {
       widget.speaker ??
       FlutterTtsSpeaker(speechRate: widget.settings.speechSpeed.rate);
   final _query = TextEditingController();
+  final _smartQuery = TextEditingController();
+  late final SmartReadingController? _smartController =
+      widget.smartReading == null
+      ? null
+      : SmartReadingController(widget.smartReading!);
   final _searchFocus = FocusNode();
   bool _outputBusy = false, _foreground = true;
   AppLifecycleState? _lastLifecycle;
@@ -75,6 +85,8 @@ class _MenuPageState extends State<MenuPage> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _menu.addListener(_changed);
+    _smartController?.addListener(_changed);
+    _smartQuery.addListener(_changed);
   }
 
   void _changed() {
@@ -107,7 +119,10 @@ class _MenuPageState extends State<MenuPage> with WidgetsBindingObserver {
         // Native camera/picker presentation can hide Flutter. iOS cancels a
         // pending acquisition on UIApplication.didEnterBackgroundNotification.
         // Do not dismiss its camera merely because Flutter became hidden.
-        if (_menu.state != MenuState.acquiring) unawaited(_menu.cancel());
+        if (_menu.state != MenuState.acquiring) {
+          unawaited(_menu.cancel());
+          unawaited(_smartController?.invalidate());
+        }
       }
     }
   }
@@ -181,6 +196,8 @@ class _MenuPageState extends State<MenuPage> with WidgetsBindingObserver {
     await _stop();
     if (!_voiceCurrent(generation) || !_foreground) return;
     _query.clear();
+    _smartQuery.clear();
+    unawaited(_smartController?.invalidate());
     _word = '';
     _lastSection = null;
     _showMenu =
@@ -277,10 +294,99 @@ class _MenuPageState extends State<MenuPage> with WidgetsBindingObserver {
     unawaited(_say(_menu.searchReadout));
   }
 
+  Future<void> _submitSmartReading(MenuDocument document) async {
+    final controller = _smartController;
+    if (controller == null || controller.busy) return;
+    final generation = _invalidateVoice();
+    await _stop();
+    if (!_voiceCurrent(generation) || !_foreground) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    final res = await controller.submit(
+      imageBytes: widget.currentImageBytes?.call(),
+      question: _smartQuery.text,
+      offlineDocument: document,
+    );
+    if (!_voiceCurrent(generation) || res == null) return;
+    await _say(res.answer, literal: true);
+  }
+
+  Widget _smartReadingBar(MenuDocument document) {
+    final controller = _smartController!;
+    final hasQuestion = _smartQuery.text.trim().isNotEmpty;
+    final actionLabel = hasQuestion ? '送出問題' : '完整朗讀';
+    final res = controller.result;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Expanded(
+              child: TextField(
+                key: const ValueKey('smart-reading-input'),
+                controller: _smartQuery,
+                enabled: !controller.busy,
+                decoration: InputDecoration(
+                  labelText: context.tr('智能閱讀問題（留空即完整朗讀）'),
+                  border: const OutlineInputBorder(),
+                ),
+                textInputAction: TextInputAction.send,
+                onSubmitted: (_) => _submitSmartReading(document),
+              ),
+            ),
+            const SizedBox(width: 8),
+            IconButton.filled(
+              key: const ValueKey('smart-reading-submit'),
+              onPressed: controller.busy
+                  ? null
+                  : () => _submitSmartReading(document),
+              tooltip: context.tr(actionLabel),
+              icon: const Icon(Icons.arrow_upward),
+            ),
+          ],
+        ),
+        if (controller.busy) const LinearProgressIndicator(),
+        if (controller.error != null) ...[
+          const SizedBox(height: 8),
+          AppText(controller.error!),
+        ],
+        if (res != null) ...[
+          const SizedBox(height: 8),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (res.isOfflineFallback)
+                    const AppText('離線本機 OCR 朗讀（非雲端 AI）'),
+                  if (res.truncated)
+                    const AppText('內容可能未完整，請重拍或分段再問。'),
+                  if (res.uncertain)
+                    const AppText('部分內容或價錢未能確認，請核對原文。'),
+                  AppText(res.answer),
+                  if (res.citations.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    for (final c in res.citations) Text('依據：$c'),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ],
+        const SizedBox(height: 12),
+      ],
+    );
+  }
+
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _menu.removeListener(_changed);
+    _smartController?.removeListener(_changed);
+    _smartController?.dispose();
+    _smartQuery.removeListener(_changed);
+    _smartQuery.dispose();
     _menu.dispose();
     unawaited(_speaker.stop());
     _query.dispose();
@@ -526,8 +632,10 @@ class _MenuPageState extends State<MenuPage> with WidgetsBindingObserver {
                 onPressed: () async {
                   _invalidateVoice();
                   final cancelling = _menu.cancel();
+                  final smartCancelling = _smartController?.invalidate();
                   await _stop();
                   await cancelling;
+                  await smartCancelling;
                 },
                 child: const AppText('取消目前操作'),
               ),
@@ -568,6 +676,8 @@ class _MenuPageState extends State<MenuPage> with WidgetsBindingObserver {
                 '拍攝時將菜單文字放入鏡頭，盡量保持平穩及避免反光。密集菜單可近距離分區拍攝。使用系統相機拍照，再選擇使用照片；照片只用於本次讀字，不加入訓練上傳。',
               ),
             if (widget.generalReading && document != null) ...[
+              if (!_showMenu && _smartController != null)
+                _smartReadingBar(document),
               if (sections != null) ..._readingResults(sections),
               if (_showMenu && document.menuUnavailable)
                 const AppText('部分菜單內容未能辨識。'),

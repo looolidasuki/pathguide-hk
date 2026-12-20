@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pathguide/mall/mall_adaptation_store.dart';
 import 'package:pathguide/mall/mall_camera.dart';
+import 'package:pathguide/mall/mall_map.dart';
 import 'package:pathguide/mall/mall_navigation.dart';
 import 'package:pathguide/route_memory/encrypted_route_store.dart';
 import 'package:pathguide/route_memory/route_localizer.dart';
@@ -269,5 +270,55 @@ void main() {
     expect(result['v0'], closeTo(0.001, 1e-6));
     expect(result['v12'], closeTo(0.121, 1e-6));
     expect(result['v24'], closeTo(0.241, 1e-6));
+  });
+
+  test('MallMap.planRoute uses weighted Dijkstra when learned step weights are provided', () {
+    final map = MallMap(
+      id: 'dijkstra_mall',
+      name: 'Test Mall',
+      floors: const [MallFloor('f1', 'G/F')],
+      nodes: const [
+        MallNode('n0', 'f1', 'Start'),
+        MallNode('n1', 'f1', 'Mid'),
+        MallNode('n2', 'f1', 'Shop'),
+      ],
+      starts: const [MallStart('st', 'n0', 'Forward', 'v_st')],
+      segments: const [
+        MallSegment('s_long', 'n0', 'n2', 'v_la', 'v_le'),
+        MallSegment('s_a', 'n0', 'n1', 'v_aa', 'v_ae'),
+        MallSegment('s_b', 'n1', 'n2', 'v_ba', 'v_be'),
+      ],
+      turns: const {
+        (incomingId: 'st', outgoingId: 's_long'): MallDirection.straight,
+        (incomingId: 'st', outgoingId: 's_a'): MallDirection.right,
+        (incomingId: 's_a', outgoingId: 's_b'): MallDirection.left,
+      },
+      shops: [
+        MallShop('shop1', 'f1', 'Book', '', const [], const {
+          's_long': MallSide.ahead,
+          's_b': MallSide.right,
+        }),
+      ],
+      signs: const [],
+    );
+
+    // Unweighted BFS prefers 1-hop s_long
+    final bfs = map.planRoute('st', 'shop1')!;
+    expect(bfs.map((s) => s.id).toList(), ['s_long']);
+
+    // Weighted Dijkstra prefers 2-hop s_a(10) + s_b(12) = 22 over s_long(80)
+    final weighted = map.planRoute(
+      'st',
+      'shop1',
+      segmentStepWeights: const {'s_long': 80, 's_a': 10, 's_b': 12},
+    )!;
+    expect(weighted.map((s) => s.id).toList(), ['s_a', 's_b']);
+
+    // MallNavigation.updateSegmentWeights replans cleanly without resetting anchor
+    final nav = MallNavigation(map, startId: 'st', shopId: 'shop1');
+    expect(nav.routePlan?.map((s) => s.id).toList(), ['s_long']);
+    nav.updateSegmentWeights(const {'s_long': 80, 's_a': 10, 's_b': 12});
+    expect(nav.routePlan?.map((s) => s.id).toList(), ['s_a', 's_b']);
+    expect(nav.cue.kind, MallCueKind.seeking);
   });
 }

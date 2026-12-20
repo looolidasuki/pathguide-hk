@@ -121,6 +121,15 @@ class _MallGuidancePageState extends State<MallGuidancePage>
     }
   }
 
+  void _applyAdaptationSnapshot(MallAdaptationSnapshot snapshot) {
+    _multiReferences = snapshot.mergeWithBase(_references);
+    final weights = <String, int>{
+      for (final segId in snapshot.segmentSteps.keys)
+        segId: ?snapshot.medianSteps(segId),
+    };
+    _navigation.updateSegmentWeights(weights);
+  }
+
   Future<void> _recordAdaptation(
     MallConfirmationEvent conf,
     Uint8List feature,
@@ -138,7 +147,7 @@ class _MallGuidancePageState extends State<MallGuidancePage>
         sessionAdmittedViews: _sessionAdmittedViews,
       );
       if (!mounted || _ending) return;
-      _multiReferences = updated.mergeWithBase(_references);
+      _applyAdaptationSnapshot(updated);
     } catch (_) {
       // Adaptation is strictly best-effort and never interrupts guidance.
     }
@@ -150,7 +159,7 @@ class _MallGuidancePageState extends State<MallGuidancePage>
       _adaptationStore = store;
       final snapshot = await store.load(_saved.map.id);
       if (mounted && !_ending) {
-        _multiReferences = snapshot.mergeWithBase(_references);
+        _applyAdaptationSnapshot(snapshot);
       }
     }
     await _camera.start(_saved.map.id, _saved.version, walking: true);

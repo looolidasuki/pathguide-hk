@@ -5,6 +5,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart' hide Path;
 
 import 'navigation_models.dart';
+import 'osm_tile_cache.dart';
 
 /// Real Hong Kong OpenStreetMap street-tile preview using pure-Dart
 /// `flutter_map`, with live GPS blue dot, accuracy ring, and route polyline.
@@ -154,7 +155,7 @@ class OsmRouteMap extends StatelessWidget {
         TileLayer(
           urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
           userAgentPackageName: 'hk.pathguide.pathguide',
-          tileProvider: tileProvider,
+          tileProvider: tileProvider ?? DiskCachedOsmTileProvider(),
           errorTileCallback: (_, _, _) {},
         ),
         if (routePoints.length >= 2)
