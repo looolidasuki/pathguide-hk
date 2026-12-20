@@ -1,0 +1,62 @@
+{
+  "receiptType": "parallel-cf3-feedback-overlay",
+  "date": "2026-12-20",
+  "branch": "merge/upstream-1.12.2-32",
+  "tag": "v1.12.2+32-android-sync.7",
+  "appVersion": "1.12.2+32",
+  "previousBaseCommit": "f3ea820",
+  "workstreams": {
+    "cf3Relocalization": [
+      "app/lib/mall/mall_navigation.dart: wrong-floor rerouting vs unmapped pause, unknown floor -> lost, timeout/ambiguity/cameraPaused clear OCR latch and advance _evidenceAfter",
+      "app/lib/mall/mall_guidance_page.dart: accessible '我喺其他樓層' dialog during exitLiftChecking, safe lost wording when lastConfirmed is null, _repeatGuidance() never replays stale directions",
+      "app/test/mall_cross_floor_test.dart: +4 CF3 unit tests + 1 MallGuidancePage widget test"
+    ],
+    "feedbackFrontendTransport": [
+      "app/lib/feedback/firebase_feedback_transport.dart: default-closed FEEDBACK_UPLOAD_ENABLED gate, asia-east2 submitFeedback callable, mode normalization, verified receipt check, safe localized errors",
+      "app/lib/feedback/feedback_page.dart: wired defaultFeedbackTransport() and localized FeedbackTransportException handling",
+      "app/test/feedback_transport_test.dart: unit and widget tests for default-closed, payload schema, idempotent retry, and error UI"
+    ],
+    "overlayAndScriptsGovernance": [
+      "scripts/apply_android_overlay.ps1: bumped SourceRef to v1.12.2+32-android-sync.6, added Section 19 covering sync.5 Android/Windows invariants (147 items ready, UTF-8 with BOM preserved)",
+      "tests/test_android_overlay.py: +4 static PATCH_MARKERS assertions (71 tests total)",
+      "Read-only inventory of 71 files in scripts/ (15 active Android/build/export, 25 test-coupled dataset/train/eval, 10 labeling wrappers, 21 one-off historical exploration candidates)"
+    ]
+  },
+  "verification": {
+    "overlayCheck": {
+      "status": "passed",
+      "readyItems": 147
+    },
+    "flutterAnalyze": {
+      "status": "passed",
+      "issues": 0
+    },
+    "flutterTest": {
+      "status": "passed",
+      "passed": 816,
+      "skipped": 9,
+      "failed": 0
+    },
+    "pythonPytest": {
+      "status": "passed",
+      "passed": 515,
+      "skipped": 1,
+      "failed": 0
+    },
+    "backendUnitTests": {
+      "status": "passed",
+      "passed": 66,
+      "failed": 0
+    },
+    "androidDebugApk": {
+      "status": "built",
+      "path": "app/build/app/outputs/flutter-apk/app-debug.apk",
+      "bytes": 293491283,
+      "sha256": "9b8568e2e295c688c3355f7ea5d30c7f4ff25ce2abd7a0a57ea54f1fb47a3f29"
+    }
+  },
+  "notVerified": [
+    "Android phone USB debugging authorization pending (adb devices empty)",
+    "Real-device CF1-CF4 acceptance and TalkBack/VoiceOver verification pending"
+  ]
+}

@@ -196,9 +196,11 @@
 | B15 戶外實錄及舊版固定路線契約／S1–S4 | 戶外 schema 9 使用獨立本機庫，保存分段 GPS 及實錄路標。驗重開、版本相容、下一趟重行、讀屏、收音及按需播放。舊版 schema 4–8 保存加密媒體、失敗紀錄及備註，沿用修訂檢查及容量／刪除互鎖。其逐趟候選另用加密庫及覆核修訂。同步待接。 |
 | B16 額外登入／S7 | Apple／電話以 Firebase provider linking 維持原 UID。處理登入衝突，驗跨平台、刪除及同 UID 復原。 |
 | B17 場景描述及共用 AI／S1 | 重用現有及本機新增 AI 服務，依用途區分閱讀、場景及意圖。Auth／App Check、預算、請求識別、資料最少化、結構驗證與取消；核實部署契約。AI 不直接授權行走安全；智能閱讀先驗 [R1–R4](FRONTEND-DESIGN.zh-HK.md#smart-reading-acceptance)，Android 對齊獨立排期。 |
-| B18 本機事件回饋／S1–S2 | 裝置短暫循環紀錄 → 明確保留加密草稿（iOS `route_storage`／Android `feedback_v1` 私有目錄） → 可檢視、加錄音／選相附件及刪除。後端 `user-data` 已實作 `submitFeedback`／`listFeedbackStatus`／`expireFeedbackItems` 及 Firestore 規則並通過 Emulator 驗證（預設關閉）；待正式部署及接通前端傳輸與真機驗收。 |
+| B18 本機事件回饋／S1–S2 | 裝置短暫循環紀錄 → 明確保留加密草稿（iOS `route_storage`／Android `feedback_v1` 私有目錄） → 可檢視、加錄音／選相附件及刪除。後端 `user-data` 已實作 `submitFeedback`／`listFeedbackStatus`／`expireFeedbackItems` 及 Firestore 規則並通過 Emulator 驗證；前端 `FeedbackPage` 已接入預設關閉的 `FirebaseFeedbackTransport`（`FEEDBACK_UPLOAD_ENABLED=false`），待正式部署與真機驗收。 |
 
 ## 9. 維護與追溯
+
+2026-12-20（本倉庫 `v1.12.2+32-android-sync.7`）：前端 `FeedbackPage` 接入預設關閉的 `FirebaseFeedbackTransport`（`FEEDBACK_UPLOAD_ENABLED=false`，對齊 `submitFeedback` `asia-east2` 冪等收件契約），同步完成 CF3 出𨋢重定位強化與 overlay 靜態門禁補強。[工程驗證](../verification/cf3-feedback-overlay-20261220.json)
 
 2026-12-19（本倉庫 CF2 `v1.12.2+32-android-sync.6`）：擴充 `MallMap`／`RouteDocument` 支援商場跨樓層升降機接駁（schema 11；純同層保持 schema 10 向後相容，並於反序列化拒收 schema 10 夾帶跨層資料），所有出𨋢固定地標視角納入既有的 `viewOwners` 與 SHA-256 媒體校驗。[CF2 工程驗證](../verification/mall-cross-floor-cf2-20261219.json)
 

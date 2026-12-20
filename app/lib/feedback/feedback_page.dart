@@ -12,6 +12,7 @@ import '../settings/app_settings.dart';
 import '../tts/flutter_tts_speaker.dart';
 import 'feedback_store.dart';
 import 'feedback_trace.dart';
+import 'firebase_feedback_transport.dart';
 
 String _label(AppSettings settings, String zh, String en) =>
     settings.language == AppLanguage.english ? en : zh;
@@ -113,12 +114,15 @@ class _FeedbackPageState extends State<FeedbackPage>
     speechRate: widget.settings.speechSpeed.rate,
   );
   final _audio = RouteNoteAudio();
+  late final FeedbackTransport? _defaultTransport = defaultFeedbackTransport();
+  FeedbackTransport? get _effectiveTransport =>
+      widget.transport ?? _defaultTransport;
   String t(String zh, String en) => _label(widget.settings, zh, en);
 
   String _status(FeedbackDraft draft) {
     final delivery = draft.sent
         ? t('已送出。', 'Sent.')
-        : widget.transport == null
+        : _effectiveTransport == null
         ? t('只存喺手機，未送出。', 'Saved on this phone only. Not sent.')
         : t('待送出。', 'Pending.');
     return _locations(draft).isNotEmpty
@@ -170,13 +174,15 @@ class _FeedbackPageState extends State<FeedbackPage>
 
   Future<void> _send(FeedbackDraft draft) => _run(() async {
     try {
-      final sent = await _store!.send(draft, widget.transport);
+      final sent = await _store!.send(draft, _effectiveTransport);
       _message = sent
           ? t('已送出', 'Sent')
           : t(
               '送出未獲確認，回饋已保留，可稍後再試。',
               'Delivery was not confirmed. Feedback remains pending for retry.',
             );
+    } on FeedbackTransportException catch (error) {
+      _message = t(error.zhMessage, error.enMessage);
     } catch (_) {
       _message = t(
         '送出未獲確認，請稍後用同一份回饋再試。',
@@ -280,7 +286,7 @@ class _FeedbackPageState extends State<FeedbackPage>
           OutlinedButton(onPressed: _load, child: Text(t('重新讀取', 'Reload')))
         else if (_drafts.isEmpty)
           Text(t('暫無已保存回饋。', 'No saved feedback.')),
-        if (widget.transport == null && _drafts.any((draft) => !draft.sent))
+        if (_effectiveTransport == null && _drafts.any((draft) => !draft.sent))
           Text(
             t(
               '收件服務未開通。你可以查看、補充或刪除手機上嘅回饋，唔會自動送出。',
@@ -365,14 +371,14 @@ class _FeedbackPageState extends State<FeedbackPage>
                     child: Text(t('選擇附圖', 'Choose photo')),
                   ),
               ],
-              if (!draft.sent && widget.transport != null)
+              if (!draft.sent && _effectiveTransport != null)
                 FilledButton(
                   onPressed: _busy
                       ? null
                       : () async {
                           if (await _confirm(_sendPrompt(draft)) &&
                               mounted &&
-                              widget.transport != null) {
+                              _effectiveTransport != null) {
                             await _send(draft);
                           }
                         },

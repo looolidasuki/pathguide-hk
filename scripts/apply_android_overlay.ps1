@@ -48,7 +48,7 @@
 [CmdletBinding()]
 param(
     [switch]$Check,
-    [string]$SourceRef = 'v1.12.2+32-android-sync.5'
+    [string]$SourceRef = 'v1.12.2+32-android-sync.6'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -664,7 +664,8 @@ Patch-Overlay 'app/lib/ui/app_shell.dart' 'app_shell: 系統返回邏輯' `
     '        AppSection.home => null,',
     '        AppSection.explore => AppSection.home,',
     '        AppSection.navigation => AppSection.home,',
-    '        AppSection.outdoor => AppSection.navigation,',
+    '        AppSection.outdoorMenu => AppSection.navigation,',
+    '        AppSection.outdoor => AppSection.outdoorMenu,',
     '        AppSection.settings => AppSection.home,',
     '        AppSection.developer => AppSection.settings,',
     '        AppSection.visionDiagnostics => AppSection.developer,',
@@ -2260,6 +2261,72 @@ Patch-Overlay 'app/android/app/src/main/kotlin/hk/pathguide/pathguide/Navigation
     '"sampledAtMillis" to fix.time' `
     '"ageSeconds" to age)' `
     '"ageSeconds" to age, "sampledAtMillis" to fix.time)'
+
+# ================================================================ 19. 2026-12-19 sync.5 修正（戶外選單返回／Android 導航介紹／Windows 測試路徑）
+#
+# 上游 sync.5（f9663bb..c0c4698）新增 outdoorMenu、更新 task_introduction 與兩處 store 測試：
+# - app_shell.dart：_systemBack() 補上 AppSection.outdoorMenu => AppSection.navigation
+# - task_introduction.dart：AppTask.navigation 條件納入 RoutePlatform.isAndroid
+# - captured_route_store_test.dart / route_learning_store_test.dart：改用 uri.pathSegments.last != 'catalog.enc'（Windows 反斜線相容）
+
+Patch-Overlay 'app/lib/ui/app_shell.dart' 'app_shell.dart: sync.5 outdoorMenu 系統返回' `
+    'AppSection.outdoorMenu => AppSection.navigation,' `
+    '        AppSection.outdoor => AppSection.navigation,' `
+    (@(
+    '        AppSection.outdoorMenu => AppSection.navigation,',
+    '        AppSection.outdoor => AppSection.outdoorMenu,'
+) -join $LF)
+
+Patch-Overlay 'app/lib/ui/task_introduction.dart' 'task_introduction.dart: sync.5 引入 route_platform_profile' `
+    "import '../route_memory/route_platform_profile.dart';" `
+    "import '../l10n/app_language.dart';" `
+    (@(
+    "import '../l10n/app_language.dart';",
+    "import '../route_memory/route_platform_profile.dart';"
+) -join $LF)
+
+Patch-Overlay 'app/lib/ui/task_introduction.dart' 'task_introduction.dart: sync.5 AppTask.navigation 納入 Android' `
+    'RoutePlatform.isAndroid' `
+    (@(
+    '    AppTask.navigation',
+    '        when !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS =>'
+) -join $LF) `
+    (@(
+    '    AppTask.navigation',
+    '        when !kIsWeb &&',
+    '            (defaultTargetPlatform == TargetPlatform.iOS ||',
+    '                RoutePlatform.isAndroid) =>'
+) -join $LF)
+
+Patch-Overlay 'app/test/captured_route_store_test.dart' 'captured_route_store_test.dart: sync.5 Windows catalog.enc 路徑末段比對' `
+    "f.uri.pathSegments.last != 'catalog.enc'" `
+    (@(
+    '                f is File &&',
+    "                f.path.endsWith('.enc') &&",
+    "                !f.path.endsWith('/catalog.enc'),",
+    '          )',
+    '          .cast<File>()'
+) -join $LF) `
+    (@(
+    '                f is File &&',
+    "                f.path.endsWith('.enc') &&",
+    "                f.uri.pathSegments.last != 'catalog.enc',",
+    '          )',
+    '          .cast<File>()'
+) -join $LF)
+
+Patch-Overlay 'app/test/route_learning_store_test.dart' 'route_learning_store_test.dart: sync.5 Windows catalog.enc 路徑末段比對' `
+    "e.uri.pathSegments.last != 'catalog.enc'" `
+    (@(
+    '            e is File &&',
+    "            e.path.endsWith('.enc') &&",
+    "            !e.path.endsWith('/catalog.enc'),"
+) -join $LF) `
+    (@(
+    '            e is File &&',
+    "            e.path.endsWith('.enc') &&",
+    "            e.uri.pathSegments.last != 'catalog.enc',"
+) -join $LF)
 
 # ================================================================ 結果
 Write-Host ''

@@ -120,7 +120,7 @@ class _MallGuidancePageState extends State<MallGuidancePage>
   void _cameraChanged() {
     if (!mounted) return;
     if (_wasRunning && !_camera.running && !_ending) {
-      _navigation.cameraPaused();
+      _navigation.cameraPaused(now: _camera.now);
       _refresh();
     }
     _wasRunning = _camera.running;
@@ -207,13 +207,57 @@ class _MallGuidancePageState extends State<MallGuidancePage>
           ? _pausedHint
           : mallCameraStatus(settings, _camera.status);
     }
-    unawaited(say(status ?? _message(_displayCue)));
+    final current = _navigation.cue;
+    if (current != _displayCue) {
+      setState(() => _displayCue = current);
+    }
+    if (status == null &&
+        (current.kind == MallCueKind.lost ||
+            current.kind == MallCueKind.inLift ||
+            current.kind == MallCueKind.exitLiftChecking ||
+            current.kind == MallCueKind.cameraPaused)) {
+      invalidateSpeech();
+      unawaited(say(_message(current)));
+      return;
+    }
+    unawaited(say(status ?? _message(current)));
+  }
+
+  Future<void> _pickOtherExitFloor(MallConnector conn) async {
+    final plannedFloorId = _saved.map.nodes[conn.toNodeId]!.floorId;
+    final otherFloors = [
+      for (final floor in _saved.map.floors.values)
+        if (floor.id != plannedFloorId) floor,
+    ];
+    final choice = await showDialog<String?>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: Text(t('選擇實際所在樓層', 'Select your actual floor')),
+        children: [
+          for (final floor in otherFloors)
+            SimpleDialogOption(
+              onPressed: () => Navigator.of(context).pop(floor.id),
+              child: Text(floor.label),
+            ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.of(context).pop(''),
+            child: Text(t('未錄樓層／唔肯定', 'Unrecorded floor / Not sure')),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || choice == null) return;
+    _navigation.confirmExitFloor(
+      choice.isEmpty ? null : choice,
+      now: _camera.now,
+    );
+    _refresh(force: true);
   }
 
   void _pauseForHelp() {
     _helpOpen = true;
     unawaited(stopSpeech());
-    _navigation.cameraPaused();
+    _navigation.cameraPaused(now: _camera.now);
     _refresh();
     _helpStop = _camera.stop(reason: RouteCaptureStatus.paused);
   }
@@ -338,10 +382,16 @@ class _MallGuidancePageState extends State<MallGuidancePage>
                 '已確認 $point。由呢度去 ${shop.name} 嘅後段未錄。方向提示已暫停。',
                 'Confirmed $point. The rest of the route to ${shop.name} is unrecorded. Directions paused.',
               ),
-      MallCueKind.lost => t(
-        '暫時未確認你喺邊。上一個確認位置係 $point。方向提示已暫停。請停低，核對面向，按重新辨認位置。未能確認就請同行者協助。',
-        'Position unavailable. Last confirmed at $point. Directions paused. Stop, check your facing and recheck position. Ask your companion for help if unsure.',
-      ),
+      MallCueKind.lost =>
+        point == null
+            ? t(
+                '暫時未確認你喺邊。方向提示已暫停。請停低，核對實際樓層同面向，按重新辨認位置。未能確認就請同行者協助。',
+                'Position unavailable. Directions paused. Stop, check your actual floor and facing, and recheck position. Ask your companion for help if unsure.',
+              )
+            : t(
+                '暫時未確認你喺邊。上一個確認位置係 $point。方向提示已暫停。請停低，核對面向，按重新辨認位置。未能確認就請同行者協助。',
+                'Position unavailable. Last confirmed at $point. Directions paused. Stop, check your facing and recheck position. Ask your companion for help if unsure.',
+              ),
       MallCueKind.passageClosed => t(
         '有路段封閉。方向提示已暫停，請停低重新辨認位置。',
         'A passage is closed. Directions paused. Stop and recheck your position.',
@@ -484,7 +534,7 @@ class _MallGuidancePageState extends State<MallGuidancePage>
                     child: Text(t('已出升降機，核對出口', 'Exited lift, check exit')),
                   )
                 else if (_displayCue.kind == MallCueKind.exitLiftChecking) ...[
-                  if (_navigation.activeLiftConnector case final conn?)
+                  if (_navigation.activeLiftConnector case final conn?) ...[
                     FilledButton(
                       onPressed: () {
                         final targetFloor =
@@ -502,6 +552,11 @@ class _MallGuidancePageState extends State<MallGuidancePage>
                         ),
                       ),
                     ),
+                    OutlinedButton(
+                      onPressed: () => _pickOtherExitFloor(conn),
+                      child: Text(t('我喺其他樓層', 'I am on another floor')),
+                    ),
+                  ],
                 ] else if (_displayCue.kind == MallCueKind.arrived)
                   FilledButton(
                     onPressed: () {

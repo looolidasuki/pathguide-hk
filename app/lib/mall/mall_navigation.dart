@@ -112,6 +112,7 @@ class MallNavigation {
   MallConnector? _exitingLift;
   String? _confirmedExitFloorId;
   bool _exitFloorOcrMatched = false;
+  bool _exitWasWrongFloor = false;
   List<MallRouteStep>? _routePlan;
   late MallCue _cue;
   MallCue get cue => _cue;
@@ -187,6 +188,11 @@ class MallNavigation {
         cue.kind == MallCueKind.exitLiftChecking) {
       final started = _seekingSince ??= now;
       if (now - started >= alignmentDelay) {
+        if (_exitingLift != null) {
+          _anchorCandidateAt = null;
+          _exitFloorOcrMatched = false;
+          _evidenceAfter = now;
+        }
         _set(
           _incomingId == null && _exitingLift == null
               ? MallCueKind.alignmentHelp
@@ -226,6 +232,7 @@ class MallNavigation {
     _exitingLift = null;
     _confirmedExitFloorId = null;
     _exitFloorOcrMatched = false;
+    _exitWasWrongFloor = false;
     _incomingId = null;
     _requireNewAnchor();
     _evidenceAfter = now;
@@ -242,6 +249,7 @@ class MallNavigation {
     _exitingLift = connector;
     _confirmedExitFloorId = confirmedFloorId;
     _exitFloorOcrMatched = false;
+    _exitWasWrongFloor = false;
     _requireNewAnchor();
     _evidenceAfter = now;
     _seekingSince = now;
@@ -262,12 +270,16 @@ class MallNavigation {
           .firstOrNull;
       if (altExit != null) {
         _exitingLift = altExit;
+        _exitWasWrongFloor = true;
         _set(
           MallCueKind.exitLiftChecking,
           landmark: _map.nodes[altExit.toNodeId]!.name,
         );
       } else {
         _exitingLift = null;
+        _confirmedExitFloorId = null;
+        _exitFloorOcrMatched = false;
+        _exitWasWrongFloor = false;
         _set(
           MallCueKind.lost,
           landmark: _map.floors[confirmedFloorId]?.label ?? confirmedFloorId,
@@ -283,10 +295,23 @@ class MallNavigation {
   }
 
   /// Supply explicit user/companion actual floor confirmation while verifying
-  /// the lift exit. Never confirms position without fresh visual exit match.
-  void confirmExitFloor(String floorId, {required Duration now}) {
+  /// the lift exit. Passing `null` reports an unknown/unrecorded floor and
+  /// immediately invalidates guidance. Never confirms position without fresh
+  /// visual exit match.
+  void confirmExitFloor(String? floorId, {required Duration now}) {
     final exiting = _exitingLift;
     if (_ended || exiting == null) return;
+    if (floorId == null) {
+      _exitingLift = null;
+      _confirmedExitFloorId = null;
+      _exitFloorOcrMatched = false;
+      _exitWasWrongFloor = false;
+      _requireNewAnchor();
+      _evidenceAfter = now;
+      _seekingSince = null;
+      _set(MallCueKind.lost);
+      return;
+    }
     final targetFloorId = _map.nodes[exiting.toNodeId]!.floorId;
     if (floorId != targetFloorId) {
       _inLift = exiting;
@@ -332,6 +357,7 @@ class MallNavigation {
       if (ambiguous) {
         _anchorCandidateAt = null;
         _exitFloorOcrMatched = false;
+        _evidenceAfter = frame.capturedAt;
         _set(MallCueKind.lost, landmark: _map.nodes[exiting.toNodeId]!.name);
         return;
       }
@@ -351,10 +377,12 @@ class MallNavigation {
       final floorConfirmed =
           _confirmedExitFloorId == targetFloorId || _exitFloorOcrMatched;
       if (!floorConfirmed) return;
+      final rerouted = _exitWasWrongFloor;
       _exitingLift = null;
       _confirmedExitFloorId = null;
       _exitFloorOcrMatched = false;
-      _accept(exiting.id, frame);
+      _exitWasWrongFloor = false;
+      _accept(exiting.id, frame, rerouted: rerouted);
       return;
     }
     final anchor = _incomingId ?? startId;
@@ -689,9 +717,19 @@ class MallNavigation {
     _set(MallCueKind.checkingEntrance, landmark: _map.shops[shopId]!.name);
   }
 
-  void cameraPaused() {
+  void cameraPaused({Duration? now}) {
     _requireNewAnchor();
-    _set(MallCueKind.cameraPaused, landmark: lastConfirmed?.name);
+    if (now != null || _lastFrameAt != null) {
+      _evidenceAfter = now ?? _lastFrameAt;
+    }
+    _set(
+      MallCueKind.cameraPaused,
+      landmark:
+          lastConfirmed?.name ??
+          (_exitingLift == null
+              ? null
+              : _map.nodes[_exitingLift!.toNodeId]?.name),
+    );
   }
 
   void blockPassage(String segmentId, {Duration? now}) {
@@ -737,6 +775,9 @@ class MallNavigation {
     _pendingLift = null;
     _inLift = null;
     _exitingLift = null;
+    _confirmedExitFloorId = null;
+    _exitFloorOcrMatched = false;
+    _exitWasWrongFloor = false;
     _requireNewAnchor();
     _set(MallCueKind.ended);
   }
@@ -747,6 +788,7 @@ class MallNavigation {
     _anchorSteps = null;
     _requiresAnchor = true;
     _pendingLift = null;
+    _exitFloorOcrMatched = false;
     _atDoor = false;
     _visibleSign = null;
     _signCandidate = null;

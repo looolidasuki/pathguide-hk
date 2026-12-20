@@ -219,6 +219,26 @@ PATCH_MARKERS = [
         "商場預覽改用跨平台 routeCameraPreview",
         "routeCameraPreview()",
     ),
+    (
+        APP / "lib/ui/app_shell.dart",
+        "系統返回鍵支援 outdoorMenu 返回 navigation",
+        "AppSection.outdoorMenu => AppSection.navigation,",
+    ),
+    (
+        APP / "lib/ui/task_introduction.dart",
+        "路線導航任務介紹納入 Android",
+        "RoutePlatform.isAndroid",
+    ),
+    (
+        APP / "test/captured_route_store_test.dart",
+        "captured_route_store_test 排除 catalog.enc 使用路徑末段（Windows 相容）",
+        "f.uri.pathSegments.last != 'catalog.enc'",
+    ),
+    (
+        APP / "test/route_learning_store_test.dart",
+        "route_learning_store_test 排除 catalog.enc 使用路徑末段（Windows 相容）",
+        "e.uri.pathSegments.last != 'catalog.enc'",
+    ),
 ]
 
 # route_memory 在 Windows 上的兩件事（都修程式，不跳測試；POSIX 上是 no-op）：
